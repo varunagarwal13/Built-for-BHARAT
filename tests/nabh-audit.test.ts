@@ -18,6 +18,7 @@ import {
   computeWardShiftAuditKpis,
   prepareReceiptCommit,
   sha256Hex,
+  validateSessionRecord,
   verifyStoredReceipt,
 } from "../src/storage"
 
@@ -484,5 +485,80 @@ describe("NABH ACC-12/13, AHRQ Show-Me, Canvas layout, and Ward Shift Audit CSV"
     expect(csv).not.toMatch(/^=1\+1/m)
     expect(csv).not.toContain(",=1+1,")
     expect(csv).not.toContain(",+2 drops,")
+  })
+
+  it("omits empty caseContext in canonicalJSON for legacy compatibility and fails SHA-256 on 1-byte tamper", async () => {
+    let s = runToF6Review("morning_tablet")
+    s = rehearsalReducer(s, { type: "SET_CHECKED_ANSWERS", checked: true })
+    const cleanPayload = buildReceiptPayload(s, "2026-11-29T05:00:40.000Z")
+    expect("caseContext" in cleanPayload).toBe(false)
+    expect(canonicalJSON(cleanPayload)).not.toContain("caseContext")
+
+    const cleanCommit = await prepareReceiptCommit(cleanPayload, null)
+    expect(validateSessionRecord(cleanCommit.record)).toEqual({ ok: true })
+    expect((await verifyStoredReceipt(cleanCommit.record, null)).status).toBe("VERIFIED")
+
+    s = rehearsalReducer(s, { type: "SET_NURSE_ID_DEMO", value: "RN-402" })
+    s = rehearsalReducer(s, {
+      type: "UPDATE_CASE_CONTEXT",
+      patch: {
+        caseId: "case-18",
+        bedCaseLabel: "Bed 18 · Demo Case",
+        treatingDoctorDemo: "Dr. Rao · Unit 1",
+        procedureNote: "Oral discharge regimen",
+        admissionDate: "2026-11-28",
+        dischargeDate: "2026-11-29",
+      },
+    })
+    const populatedPayload = buildReceiptPayload(s, "2026-11-29T05:00:45.000Z")
+    expect(populatedPayload.caseContext).toEqual({
+      caseId: "case-18",
+      nurseIdDemo: "RN-402",
+      bedCaseLabel: "Bed 18 · Demo Case",
+      treatingDoctorDemo: "Dr. Rao · Unit 1",
+      procedureNote: "Oral discharge regimen",
+      admissionDate: "2026-11-28",
+      dischargeDate: "2026-11-29",
+    })
+    const populatedCommit = await prepareReceiptCommit(populatedPayload, null)
+    expect(validateSessionRecord(populatedCommit.record)).toEqual({ ok: true })
+    expect((await verifyStoredReceipt(populatedCommit.record, null)).status).toBe("VERIFIED")
+
+    // Any 1-byte tamper in caseContext MUST fail SHA-256 verification
+    for (const key of [
+      "caseId",
+      "nurseIdDemo",
+      "bedCaseLabel",
+      "treatingDoctorDemo",
+      "procedureNote",
+      "admissionDate",
+      "dischargeDate",
+    ] as const) {
+      const tampered = structuredClone(populatedCommit.record)
+      const original = tampered.payload.caseContext![key]!
+      tampered.payload.caseContext![key] = `${original.slice(0, -1)}X`
+      expect((await verifyStoredReceipt(tampered, null)).status).toBe("FAILED")
+    }
+
+    // Stale PreparedCommit guard rejects commit after caseContext edit
+    const editedAfterPrepare = rehearsalReducer(s, {
+      type: "UPDATE_CASE_CONTEXT",
+      patch: { bedCaseLabel: "Bed 19 · Changed" },
+    })
+    const blocked = rehearsalReducer(editedAfterPrepare, {
+      type: "APPROVE_AND_SEAL",
+      token: 88,
+      prepared: populatedCommit,
+    })
+    expect(blocked.voiceState).toBe("nurse_review")
+
+    // Validator rejects malformed caseContext bounds/control chars
+    const badCtrl = structuredClone(populatedCommit.record)
+    badCtrl.payload.caseContext!.bedCaseLabel = "Bed\n18"
+    expect(validateSessionRecord(badCtrl).ok).toBe(false)
+
+    const badDate = structuredClone(populatedCommit.record)
+    badDate.payload.caseContext!.dischargeDate = "29-11-2026"
+    expect(validateSessionRecord(badDate).ok).toBe(false)
   })
 })

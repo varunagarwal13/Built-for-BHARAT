@@ -30,6 +30,7 @@ import {
   prepareReceiptCommit,
   ReceiptConflictError,
   saveReceiptAtomically,
+  updateWardCaseStatus,
   verifyStoredReceipt,
 } from "./storage"
 
@@ -656,6 +657,14 @@ export function App() {
       try {
         const res = await saveReceiptAtomically(defaultDb, prepared)
         if (res.status === "VERIFIED") {
+          const linkedCaseId = res.record.payload.caseContext?.caseId
+          if (linkedCaseId) {
+            const nextStatus =
+              res.record.kind === "ASSISTED_FOLLOWUP" ? "NEEDS_FOLLOW_UP" : "CLEARED"
+            await updateWardCaseStatus(linkedCaseId, nextStatus, res.record.sessionId).catch(
+              () => undefined
+            )
+          }
           if (res.fallbackMemory) {
             setStorageAvailable(false)
           }
@@ -822,8 +831,32 @@ export function App() {
         <Frame2Console
           headingRef={headingRef}
           consoleTab={state.consoleTab}
+          viewRole={state.viewRole}
+          nurseIdDemo={state.nurseIdDemo}
+          handoffTemplateId={state.handoffTemplateId}
+          caseContext={state.caseContext}
           notice={state.notice}
           onSetTab={tab => dispatch({ type: "SET_CONSOLE_TAB", tab })}
+          onSetViewRole={viewRole => dispatch({ type: "SET_VIEW_ROLE", viewRole })}
+          onSetNurseIdDemo={value => dispatch({ type: "SET_NURSE_ID_DEMO", value })}
+          onStartCaseInNurseDesk={(wardCase, template) =>
+            dispatch({
+              type: "START_CASE_IN_NURSE_DESK",
+              wardCase,
+              template,
+              sessionId: generateSessionId(),
+            })
+          }
+          onHandoffCaseToPatient={wardCase =>
+            dispatch({ type: "HANDOFF_CASE_TO_PATIENT", wardCase })
+          }
+          onStartPatientHandoffRehearsal={template =>
+            dispatch({
+              type: "START_PATIENT_HANDOFF_REHEARSAL",
+              template,
+              sessionId: generateSessionId(),
+            })
+          }
           onSelectTemplate={(template: Template) =>
             dispatch({
               type: "SELECT_TEMPLATE",
@@ -1021,6 +1054,7 @@ export function App() {
           onSetDischargeType={dischargeType => dispatch({ type: "SET_DISCHARGE_TYPE", dischargeType })}
           onSetLamaRisksExplained={checked => dispatch({ type: "SET_LAMA_RISKS_EXPLAINED", checked })}
           onSetShowMeStatus={status => dispatch({ type: "SET_SHOW_ME_STATUS", status })}
+          onUpdateCaseContext={patch => dispatch({ type: "UPDATE_CASE_CONTEXT", patch })}
           onApproveAndSeal={() => void handleApproveAndSeal()}
           onSelectFollowUp={fu => void handleSelectFollowUp(fu)}
           onReteach={() => {

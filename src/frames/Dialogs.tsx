@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Download, FileText } from "lucide-react"
+import { Download, FileText, Plus, Trash2 } from "lucide-react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,7 +19,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import type { ReceiptKind, SessionRecord, Template, Turn } from "../domain/contracts"
+import type { ReceiptKind, SessionRecord, Template, TemplateId, Turn } from "../domain/contracts"
+import { getLocalIsoDate } from "../domain/machine"
 import { SEED } from "../domain/parser"
 import {
   buildDictionaryCsv,
@@ -27,9 +28,14 @@ import {
   buildWardShiftAuditCsv,
   buildWisprFlowImportCsv,
   defaultDb,
+  deleteWardCase,
   listSavedReceipts,
+  listWardCases,
   triggerBlobDownload,
+  upsertWardCase,
   verifyReceiptSync,
+  type WardCaseFollowUpStatus,
+  type WardCaseRecord,
 } from "../storage"
 import { LiveSlotDiff, ParserEvidenceStrip, PolitenessMeter } from "./EvidencePanels"
 
@@ -156,6 +162,29 @@ export function DictionaryDialog({
   )
 }
 
+type ReceiptFilter = "ALL" | "NEEDS_FOLLOW_UP" | "VERIFIED"
+
+function formatCaseContextLine(rec: SessionRecord): string {
+  const cc = rec?.payload?.caseContext
+  if (!cc) return ""
+  const datePart =
+    cc.admissionDate && cc.dischargeDate
+      ? `${cc.admissionDate} → ${cc.dischargeDate}`
+      : cc.dischargeDate
+        ? `Discharge: ${cc.dischargeDate}`
+        : cc.admissionDate
+          ? `Admitted: ${cc.admissionDate}`
+          : ""
+  return [
+    cc.bedCaseLabel,
+    cc.treatingDoctorDemo,
+    datePart || undefined,
+    cc.nurseIdDemo ? `Nurse ID: ${cc.nurseIdDemo}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
 export function SavedReceiptsDialog({
   open,
   onOpenChange,
@@ -166,6 +195,7 @@ export function SavedReceiptsDialog({
   onSelectReceipt: (sessionId: string) => void
 }) {
   const [records, setRecords] = useState<SessionRecord[]>([])
+  const [filter, setFilter] = useState<ReceiptFilter>("ALL")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -189,6 +219,26 @@ export function SavedReceiptsDialog({
     }
   }, [open])
 
+  const annotated = records.map(rec => {
+    const integrity = verifyReceiptSync(rec)
+    const isNeedsFollowUp =
+      !integrity.ok || rec?.kind === "ASSISTED_FOLLOWUP" || rec?.payload?.mode === "ASSISTED"
+    const isVerified =
+      integrity.ok &&
+      (rec.kind === "LIVE_REHEARSAL" || rec.kind === "EVALUATOR_DEMO") &&
+      rec.payload?.review?.checkedAnswers === true
+    return { rec, integrity, isNeedsFollowUp, isVerified }
+  })
+
+  const allCount = annotated.length
+  const followUpCount = annotated.filter(item => item.isNeedsFollowUp).length
+  const verifiedCount = annotated.filter(item => item.isVerified).length
+  const visibleRows = annotated.filter(item => {
+    if (filter === "NEEDS_FOLLOW_UP") return item.isNeedsFollowUp
+    if (filter === "VERIFIED") return item.isVerified
+    return true
+  })
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -202,6 +252,38 @@ export function SavedReceiptsDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <div
+          role="tablist"
+          aria-label="Filter saved receipts"
+          className="flex flex-wrap gap-1.5 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#EEF4FF] p-1"
+        >
+          {(
+            [
+              { id: "ALL", label: `All (${allCount})` },
+              { id: "NEEDS_FOLLOW_UP", label: `Needs Follow-Up (${followUpCount})` },
+              { id: "VERIFIED", label: `Sealed Verified (${verifiedCount})` },
+            ] as const
+          ).map(tab => {
+            const active = filter === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setFilter(tab.id)}
+                className={`min-h-11 rounded-[var(--radius-inset)] px-3 py-1.5 text-xs font-semibold transition-colors duration-[140ms] ${
+                  active
+                    ? "bg-[#0E3AD9] text-[#FFFFFF]"
+                    : "bg-[#FFFFFF] text-[#07164D] hover:bg-[#DCE9FC]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            )
+          })}
+        </div>
+
         {loading && <p className="text-sm text-[#07164D]/80">Loading receipts…</p>}
         {error && (
           <p role="alert" className="border-l-4 border-[#DC2626] bg-[#F8FAFD] p-3 text-sm text-[#07164D]">
@@ -213,10 +295,14 @@ export function SavedReceiptsDialog({
             No receipts on this device.
           </p>
         )}
-        {!loading && !error && records.length > 0 && (
+        {!loading && !error && records.length > 0 && visibleRows.length === 0 && (
+          <p className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-4 text-sm text-[#07164D]/80">
+            No receipts match this filter.
+          </p>
+        )}
+        {!loading && !error && visibleRows.length > 0 && (
           <ul className="divide-y divide-[#D8E2EF] border-y border-[#D8E2EF]">
-            {records.map((rec, idx) => {
-              const integrity = verifyReceiptSync(rec)
+            {visibleRows.map(({ rec, integrity }, idx) => {
               const safeId =
                 typeof rec?.sessionId === "string" && rec.sessionId.length > 0
                   ? rec.sessionId
@@ -230,6 +316,7 @@ export function SavedReceiptsDialog({
                 typeof rec?.createdAt === "string" && !Number.isNaN(Date.parse(rec.createdAt))
                   ? new Date(rec.createdAt).toLocaleString()
                   : "Invalid timestamp"
+              const caseLine = formatCaseContextLine(rec)
               return (
                 <li key={`${safeId}-${idx}`}>
                   <button
@@ -239,9 +326,8 @@ export function SavedReceiptsDialog({
                       onOpenChange(false)
                       onSelectReceipt(rec.sessionId)
                     }}
-                    className={`flex min-h-12 w-full flex-col items-start gap-1 bg-[#FFFFFF] px-3 py-3 text-left text-sm text-[#07164D] hover:bg-[#EEF4FF] ${
-                      !integrity.ok ? "border-l-4 border-l-[#DC2626]" : ""
-                    }`}
+                    className={`flex min-h-12 w-full flex-col items-start gap-1 bg-[#FFFFFF] px-3 py-3 text-left text-sm text-[#07164D] hover:bg-[#EEF4FF] ${!integrity.ok ? "border-l-4 border-l-[#DC2626]" : ""
+                      }`}
                   >
                     <div className="flex w-full flex-wrap items-center justify-between gap-2 font-semibold">
                       <span className="flex flex-wrap items-center gap-2">
@@ -257,6 +343,9 @@ export function SavedReceiptsDialog({
                       </span>
                       <span className="evidence text-xs text-[#07164D]/75">…{safeId.slice(-6)}</span>
                     </div>
+                    {caseLine && (
+                      <div className="w-full break-words text-xs text-[#07164D]/80">{caseLine}</div>
+                    )}
                     <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-[#07164D]/80">
                       <span>
                         {speakerText}
@@ -453,6 +542,354 @@ export function NurseDetailsDialog({
             className="primary-action min-h-12 px-5 font-bold"
           >
             Back to practice
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const TEMPLATE_TITLE_MAP: Record<TemplateId, string> = {
+  morning_tablet: "Morning tablet",
+  eye_drop: "Eye-drop card",
+  maternity_label: "Maternity label",
+}
+
+function getCaseStatusBadge(status: WardCaseFollowUpStatus): { label: string; className: string } {
+  if (status === "CLEARED") {
+    return {
+      label: "Cleared",
+      className: "border-[#059669] bg-[#FFFFFF] text-[#059669]",
+    }
+  }
+  if (status === "NEEDS_FOLLOW_UP") {
+    return {
+      label: "Needs Follow-Up",
+      className: "border-[#D97706] bg-[#FFFFFF] text-[#D97706]",
+    }
+  }
+  return {
+    label: "Pending",
+    className: "border-[#D8E2EF] bg-[#EEF4FF] text-[#07164D]",
+  }
+}
+
+const WARD_INPUT_CLASS =
+  "min-h-11 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] placeholder:text-[#07164D]/55 focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+
+export function WardCasesDialog({
+  open,
+  onOpenChange,
+  onStartNurseCase,
+  onHandToPatient,
+  onCasesChanged,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onStartNurseCase: (wardCase: WardCaseRecord) => void
+  onHandToPatient: (wardCase: WardCaseRecord) => void
+  onCasesChanged: (cases: WardCaseRecord[]) => void
+}) {
+  const [cases, setCases] = useState<WardCaseRecord[]>([])
+  const [fallbackMemory, setFallbackMemory] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [bedCaseLabel, setBedCaseLabel] = useState("")
+  const [treatingDoctorDemo, setTreatingDoctorDemo] = useState("")
+  const [procedureNote, setProcedureNote] = useState("")
+  const [admissionDate, setAdmissionDate] = useState(() => getLocalIsoDate())
+  const [dischargeDate, setDischargeDate] = useState(() => getLocalIsoDate())
+  const [assignedTemplateId, setAssignedTemplateId] = useState<TemplateId>("morning_tablet")
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setLoading(true)
+    listWardCases()
+      .then(res => {
+        if (!active) return
+        setCases(res.cases)
+        setFallbackMemory(res.fallbackMemory)
+        onCasesChanged(res.cases)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [open, onCasesChanged])
+
+  const handleSaveCase = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setFormError(null)
+    const result = await upsertWardCase({
+      bedCaseLabel,
+      treatingDoctorDemo,
+      procedureNote,
+      admissionDate,
+      dischargeDate,
+      assignedTemplateId,
+    })
+    if (!result.ok) {
+      setFormError(result.error)
+      return
+    }
+    const refreshed = await listWardCases()
+    setCases(refreshed.cases)
+    setFallbackMemory(refreshed.fallbackMemory)
+    onCasesChanged(refreshed.cases)
+    setBedCaseLabel("")
+    setTreatingDoctorDemo("")
+    setProcedureNote("")
+    setCreateOpen(false)
+  }
+
+  const handleDeleteCase = async (caseId: string) => {
+    await deleteWardCase(caseId)
+    const refreshed = await listWardCases()
+    setCases(refreshed.cases)
+    setFallbackMemory(refreshed.fallbackMemory)
+    onCasesChanged(refreshed.cases)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton={false}
+        className="max-h-[85dvh] overflow-y-auto border-[#D8E2EF] bg-[#FFFFFF] text-[#07164D] sm:max-w-2xl"
+      >
+        <DialogHeader>
+          <DialogTitle className="text-xl font-bold text-[#07164D]">Ward Cases (Demo)</DialogTitle>
+          <DialogDescription className="text-sm text-[#07164D]/80">
+            Fictional local demo roster in samajh_ward_cases_v1. Never enter real patient names, phone numbers, or MRNs.
+          </DialogDescription>
+        </DialogHeader>
+
+        {fallbackMemory && (
+          <p role="status" className="border-l-4 border-[#D97706] bg-[#EEF4FF] px-3 py-2 text-xs font-semibold text-[#07164D]">
+            IndexedDB unavailable — demo ward cases are stored for this session only.
+          </p>
+        )}
+
+        <div className="space-y-3 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#07164D]/85">
+              Select a fictional bed case or add a new demo entry.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              aria-expanded={createOpen}
+              onClick={() => {
+                setFormError(null)
+                setCreateOpen(prev => !prev)
+              }}
+              className="min-h-11 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-bold text-[#07164D] hover:bg-[#EEF4FF]"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>+ New Fictional Case</span>
+            </Button>
+          </div>
+
+          {createOpen && (
+            <form onSubmit={e => void handleSaveCase(e)} className="space-y-3 border-t border-[#D8E2EF] pt-3">
+              {formError && (
+                <p role="alert" className="border-l-4 border-[#DC2626] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#DC2626]">
+                  {formError}
+                </p>
+              )}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor="wc-bed-label" className="text-xs font-bold text-[#07164D]">
+                    Bed / Case Label
+                  </label>
+                  <input
+                    id="wc-bed-label"
+                    type="text"
+                    maxLength={40}
+                    aria-label="Bed / Case Label"
+                    placeholder="Bed 18 · Demo Case"
+                    value={bedCaseLabel}
+                    onChange={e => setBedCaseLabel(e.target.value)}
+                    className={WARD_INPUT_CLASS}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="wc-doctor-demo" className="text-xs font-bold text-[#07164D]">
+                    Treating Doctor (Demo)
+                  </label>
+                  <input
+                    id="wc-doctor-demo"
+                    type="text"
+                    maxLength={40}
+                    aria-label="Treating Doctor (Demo)"
+                    placeholder="Dr. Rao · Unit 1"
+                    value={treatingDoctorDemo}
+                    onChange={e => setTreatingDoctorDemo(e.target.value)}
+                    className={WARD_INPUT_CLASS}
+                  />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <label htmlFor="wc-procedure-note" className="text-xs font-bold text-[#07164D]">
+                    Procedure / Care Note (Optional)
+                  </label>
+                  <input
+                    id="wc-procedure-note"
+                    type="text"
+                    maxLength={60}
+                    aria-label="Procedure / Care Note"
+                    placeholder="Oral discharge regimen"
+                    value={procedureNote}
+                    onChange={e => setProcedureNote(e.target.value)}
+                    className={WARD_INPUT_CLASS}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="wc-admission-date" className="text-xs font-bold text-[#07164D]">
+                    Admission Date
+                  </label>
+                  <input
+                    id="wc-admission-date"
+                    type="date"
+                    aria-label="Admission Date"
+                    value={admissionDate}
+                    onChange={e => setAdmissionDate(e.target.value)}
+                    className={WARD_INPUT_CLASS}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="wc-discharge-date" className="text-xs font-bold text-[#07164D]">
+                    Discharge Date
+                  </label>
+                  <input
+                    id="wc-discharge-date"
+                    type="date"
+                    aria-label="Discharge Date"
+                    value={dischargeDate}
+                    onChange={e => setDischargeDate(e.target.value)}
+                    className={WARD_INPUT_CLASS}
+                  />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <label htmlFor="wc-template-id" className="text-xs font-bold text-[#07164D]">
+                    Assigned Discharge Card
+                  </label>
+                  <select
+                    id="wc-template-id"
+                    aria-label="Assigned Discharge Card"
+                    value={assignedTemplateId}
+                    onChange={e => setAssignedTemplateId(e.target.value as TemplateId)}
+                    className={WARD_INPUT_CLASS}
+                  >
+                    <option value="morning_tablet">Morning tablet</option>
+                    <option value="eye_drop">Eye-drop card</option>
+                    <option value="maternity_label">Maternity label</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" className="primary-action min-h-11 px-4 text-xs font-bold">
+                  Save Demo Case
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setFormError(null)
+                    setCreateOpen(false)
+                  }}
+                  className="min-h-11 border-[#D8E2EF] bg-[#FFFFFF] px-4 text-xs font-semibold text-[#07164D]"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {loading && <p className="text-sm text-[#07164D]/80">Loading ward cases…</p>}
+
+        {!loading && cases.length === 0 && (
+          <p className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-4 text-sm text-[#07164D]/80">
+            No demo ward cases remaining. Add a new fictional case above.
+          </p>
+        )}
+
+        {!loading && cases.length > 0 && (
+          <ul className="divide-y divide-[#D8E2EF] border-y border-[#D8E2EF]">
+            {cases.map(item => {
+              const badge = getCaseStatusBadge(item.followUpStatus)
+              return (
+                <li key={item.caseId} className="space-y-2.5 bg-[#FFFFFF] py-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[#07164D]">{item.bedCaseLabel}</span>
+                        <span
+                          className={`rounded-[var(--radius-inset)] border px-2 py-0.5 text-[11px] font-bold ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                      <p className="text-xs font-semibold text-[#07164D]/85">
+                        {item.treatingDoctorDemo} · {TEMPLATE_TITLE_MAP[item.assignedTemplateId]}
+                      </p>
+                      {item.procedureNote && (
+                        <p className="text-xs text-[#07164D]/75">{item.procedureNote}</p>
+                      )}
+                      <p className="tabular-nums text-xs text-[#07164D]/75">
+                        {item.admissionDate} → {item.dischargeDate}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        onOpenChange(false)
+                        onStartNurseCase(item)
+                      }}
+                      className="min-h-11 border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                    >
+                      Start (Nurse)
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        onOpenChange(false)
+                        onHandToPatient(item)
+                      }}
+                      className="primary-action min-h-11 px-3.5 text-xs font-bold"
+                    >
+                      Hand to Patient
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-label={`Delete ${item.bedCaseLabel}`}
+                      onClick={() => void handleDeleteCase(item.caseId)}
+                      className="ml-auto min-h-11 min-w-11 border-[#D8E2EF] bg-[#FFFFFF] px-2.5 text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#DC2626]"
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            className="min-h-12 border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+          >
+            Close
           </Button>
         </DialogFooter>
       </DialogContent>

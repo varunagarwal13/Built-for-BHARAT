@@ -21,6 +21,24 @@ import { canonicalJSON, sha256Hex, sha256Portable } from "./hash"
 const HEX32_RE = /^[0-9a-f]{32}$/
 const HEX64_RE = /^[0-9a-f]{64}$/
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/
+const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const CASE_CONTEXT_KEYS = new Set([
+  "caseId",
+  "nurseIdDemo",
+  "bedCaseLabel",
+  "treatingDoctorDemo",
+  "procedureNote",
+  "admissionDate",
+  "dischargeDate",
+])
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
 
 const VALID_TEMPLATES = new Set<TemplateId>(["morning_tablet", "eye_drop", "maternity_label"])
 const VALID_KINDS = new Set<ReceiptKind>(["LIVE_REHEARSAL", "EVALUATOR_DEMO", "ASSISTED_FOLLOWUP"])
@@ -197,6 +215,45 @@ export function validateSessionRecord(
     for (const key of ["titleHi", "titleEn", "medicationChange"] as const) {
       if (snap[key] !== undefined && typeof snap[key] !== "string") {
         return { ok: false, status: "FAILED", reason: `Invalid cardSnapshot.${key}` }
+      }
+    }
+  }
+  if (p.caseContext !== undefined) {
+    if (!p.caseContext || typeof p.caseContext !== "object" || Array.isArray(p.caseContext)) {
+      return { ok: false, status: "FAILED", reason: "Invalid caseContext" }
+    }
+    const cc = p.caseContext as Record<string, unknown>
+    for (const key of Object.keys(cc)) {
+      if (!CASE_CONTEXT_KEYS.has(key)) {
+        return { ok: false, status: "FAILED", reason: `Invalid caseContext.${key}` }
+      }
+    }
+    const checkBoundedText = (key: string, min: number, max: number): string | null => {
+      const val = cc[key]
+      if (val === undefined) return null
+      if (
+        typeof val !== "string" ||
+        val.trim().length < min ||
+        val.length > max ||
+        hasControlChars(val)
+      ) {
+        return `Invalid caseContext.${key}`
+      }
+      return null
+    }
+    const textErr =
+      checkBoundedText("caseId", 1, 64) ??
+      checkBoundedText("nurseIdDemo", 1, 24) ??
+      checkBoundedText("bedCaseLabel", 1, 40) ??
+      checkBoundedText("treatingDoctorDemo", 1, 40) ??
+      checkBoundedText("procedureNote", 1, 60)
+    if (textErr) {
+      return { ok: false, status: "FAILED", reason: textErr }
+    }
+    for (const dateKey of ["admissionDate", "dischargeDate"] as const) {
+      const dv = cc[dateKey]
+      if (dv !== undefined && (typeof dv !== "string" || !LOCAL_DATE_RE.test(dv))) {
+        return { ok: false, status: "FAILED", reason: `Invalid caseContext.${dateKey}` }
       }
     }
   }
@@ -467,8 +524,8 @@ export async function saveReceiptAtomically(
         existingSession.sha256 === record.sha256 && existingCanonical === expectedCanonical
       const sameAudioMeta = audio
         ? existingAudio !== undefined &&
-          existingAudio.sha256 === audio.sha256 &&
-          existingAudio.wav.size === audio.wav.size
+        existingAudio.sha256 === audio.sha256 &&
+        existingAudio.wav.size === audio.wav.size
         : existingAudio === undefined
       if (!samePayload || !sameAudioMeta) {
         throw new ReceiptConflictError("Conflicting record already exists under this sessionId")
@@ -497,8 +554,8 @@ export async function saveReceiptAtomically(
           existingSession.sha256 === record.sha256 && existingCanonical === expectedCanonical
         const sameAudioMeta = audio
           ? existingAudio !== undefined &&
-            existingAudio.sha256 === audio.sha256 &&
-            existingAudio.wav.size === audio.wav.size
+          existingAudio.sha256 === audio.sha256 &&
+          existingAudio.wav.size === audio.wav.size
           : existingAudio === undefined
         if (!samePayload || !sameAudioMeta) {
           throw new ReceiptConflictError("Conflicting record already exists under this sessionId")

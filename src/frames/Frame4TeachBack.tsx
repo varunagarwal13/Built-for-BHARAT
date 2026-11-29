@@ -145,14 +145,16 @@ export function Frame4TeachBack({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onRequestExit}
-            className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/70 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
-          >
-            Choose another card
-          </Button>
+          {state.viewRole !== "PATIENT" && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onRequestExit}
+              className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/70 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+            >
+              Choose another card
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"

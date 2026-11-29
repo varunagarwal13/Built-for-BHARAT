@@ -1,6 +1,6 @@
 import { AlertTriangle, ArrowLeft, CheckSquare, LifeBuoy, Play, RotateCcw, Square } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { DischargeType, FollowUp, ShowMeStatus } from "../domain/contracts"
+import type { CaseContext, DischargeType, FollowUp, ShowMeStatus } from "../domain/contracts"
 import { canApproveAndSeal, MAX_REPAIR_CYCLES, type RehearsalState } from "../domain/machine"
 import { cn } from "@/lib/utils"
 import { ClinicalStepper } from "./ClinicalStepper"
@@ -31,6 +31,7 @@ export function Frame6Review({
   onSetDischargeType,
   onSetLamaRisksExplained,
   onSetShowMeStatus,
+  onUpdateCaseContext,
   onApproveAndSeal,
   onSelectFollowUp,
   onReteach,
@@ -52,6 +53,7 @@ export function Frame6Review({
   onSetDischargeType: (dischargeType: DischargeType) => void
   onSetLamaRisksExplained: (checked: boolean) => void
   onSetShowMeStatus: (status: ShowMeStatus) => void
+  onUpdateCaseContext: (patch: Partial<CaseContext>) => void
   onApproveAndSeal: () => void
   onSelectFollowUp: (followUp: FollowUp) => void
   onReteach: () => void
@@ -98,6 +100,15 @@ export function Frame6Review({
             className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
           />
         </div>
+
+        {state.viewRole === "PATIENT" && (
+          <div
+            role="status"
+            className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#0E3AD9] bg-[#EEF4FF] px-4 py-3 text-sm font-semibold text-[#07164D]"
+          >
+            Clinician review — Please hand the device back to the nurse to verify and seal.
+          </div>
+        )}
 
         {/* One Frost-canvas White sheet: Ice Light summary context + White answers/evidence + human confirmation */}
         <div className="surface-sheet divide-y divide-[#D8E2EF]">
@@ -415,6 +426,93 @@ export function Frame6Review({
                     )}
                   </div>
                 </div>
+
+                <details className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] px-4 py-2">
+                  <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-xs font-bold text-[#07164D]">
+                    <span>Ward case details (Optional · Non-PHI demo)</span>
+                    <span className="font-normal text-[#07164D]/75">
+                      {state.caseContext.bedCaseLabel || "Add unit/date details"}
+                    </span>
+                  </summary>
+                  <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#D8E2EF] pt-3 sm:grid-cols-2">
+                    <div className="min-w-0 space-y-1">
+                      <label htmlFor="f6-case-bed" className="text-xs font-semibold text-[#07164D]">
+                        Bed / Case Label
+                      </label>
+                      <input
+                        id="f6-case-bed"
+                        type="text"
+                        maxLength={40}
+                        aria-label="Bed / Case Label"
+                        placeholder="Bed 18 · Demo Case"
+                        disabled={isCommitting}
+                        value={state.caseContext.bedCaseLabel ?? ""}
+                        onChange={e => onUpdateCaseContext({ bedCaseLabel: e.target.value })}
+                        className="min-h-11 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] placeholder:text-[#07164D]/55 focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <label htmlFor="f6-case-doctor" className="text-xs font-semibold text-[#07164D]">
+                        Treating Doctor (Demo)
+                      </label>
+                      <input
+                        id="f6-case-doctor"
+                        type="text"
+                        maxLength={40}
+                        aria-label="Treating Doctor (Demo)"
+                        placeholder="Dr. Rao · Unit 1"
+                        disabled={isCommitting}
+                        value={state.caseContext.treatingDoctorDemo ?? ""}
+                        onChange={e => onUpdateCaseContext({ treatingDoctorDemo: e.target.value })}
+                        className="min-h-11 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] placeholder:text-[#07164D]/55 focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1 sm:col-span-2">
+                      <label htmlFor="f6-case-procedure" className="text-xs font-semibold text-[#07164D]">
+                        Procedure Note
+                      </label>
+                      <input
+                        id="f6-case-procedure"
+                        type="text"
+                        maxLength={60}
+                        aria-label="Procedure Note"
+                        placeholder="Oral discharge regimen"
+                        disabled={isCommitting}
+                        value={state.caseContext.procedureNote ?? ""}
+                        onChange={e => onUpdateCaseContext({ procedureNote: e.target.value })}
+                        className="min-h-11 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] placeholder:text-[#07164D]/55 focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <label htmlFor="f6-case-admission" className="text-xs font-semibold text-[#07164D]">
+                        Admission Date
+                      </label>
+                      <input
+                        id="f6-case-admission"
+                        type="date"
+                        aria-label="Admission Date"
+                        disabled={isCommitting}
+                        value={state.caseContext.admissionDate ?? ""}
+                        onChange={e => onUpdateCaseContext({ admissionDate: e.target.value })}
+                        className="min-h-11 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <label htmlFor="f6-case-discharge" className="text-xs font-semibold text-[#07164D]">
+                        Discharge Date
+                      </label>
+                      <input
+                        id="f6-case-discharge"
+                        type="date"
+                        aria-label="Discharge Date"
+                        disabled={isCommitting}
+                        value={state.caseContext.dischargeDate ?? ""}
+                        onChange={e => onUpdateCaseContext({ dischargeDate: e.target.value })}
+                        className="min-h-11 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+                      />
+                    </div>
+                  </div>
+                </details>
 
                 {state.mode === "EVALUATOR" && (
                   <p className="text-sm font-bold text-[#07164D]">Scripted demo</p>

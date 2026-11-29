@@ -1,6 +1,7 @@
 import type {
   AudioBlobRecord,
   CardSnapshot,
+  CaseContext,
   ClipDisposition,
   ClipMeta,
   DischargeType,
@@ -22,7 +23,9 @@ import type {
   SpeakerTag,
   Stage,
   Template,
+  TemplateId,
   Turn,
+  ViewRole,
   VoiceState,
 } from "./contracts"
 
@@ -53,6 +56,121 @@ const SLOT_PRIORITY: readonly SlotId[] = [
   "frequency",
 ]
 const HEX32_RE = /^[0-9a-f]{32}$/
+const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+export const NURSE_ID_STORAGE_KEY = "samajh_nurse_id_demo_v1"
+
+/** Return local calendar date formatted as YYYY-MM-DD (IST-safe across UTC midnight). */
+export function getLocalIsoDate(now = new Date()): string {
+  const year = String(now.getFullYear()).padStart(4, "0")
+  const month = String(now.getMonth() + 1).padStart(2, "0")
+  const day = String(now.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+function stripControlChars(raw: string): string {
+  let out = ""
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    if (code >= 0x20 && code !== 0x7f) {
+      out += raw[i]
+    }
+  }
+  return out
+}
+
+function sanitizeBounded(raw: string | undefined, maxLen: number): string {
+  if (!raw) return ""
+  return stripControlChars(raw).slice(0, maxLen)
+}
+
+function loadPersistedNurseIdDemo(): string {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(NURSE_ID_STORAGE_KEY) ?? ""
+    return sanitizeBounded(raw, 24).trim()
+  } catch {
+    return ""
+  }
+}
+
+function persistNurseIdDemo(value: string): void {
+  try {
+    const trimmed = sanitizeBounded(value, 24).trim()
+    if (trimmed.length > 0) {
+      globalThis.sessionStorage?.setItem(NURSE_ID_STORAGE_KEY, trimmed)
+    } else {
+      globalThis.sessionStorage?.removeItem(NURSE_ID_STORAGE_KEY)
+    }
+  } catch {
+    // Ignore storage failures in sandboxed/private browsing contexts.
+  }
+}
+
+export interface WardCaseHandoffInput {
+  caseId: string
+  bedCaseLabel: string
+  treatingDoctorDemo: string
+  procedureNote?: string
+  admissionDate: string
+  dischargeDate: string
+  assignedTemplateId: TemplateId
+}
+
+function sanitizeCaseContextDraft(patch: Partial<CaseContext>): CaseContext {
+  const out: CaseContext = {}
+  if (patch.caseId !== undefined) out.caseId = sanitizeBounded(patch.caseId, 64)
+  if (patch.bedCaseLabel !== undefined) out.bedCaseLabel = sanitizeBounded(patch.bedCaseLabel, 40)
+  if (patch.treatingDoctorDemo !== undefined) {
+    out.treatingDoctorDemo = sanitizeBounded(patch.treatingDoctorDemo, 40)
+  }
+  if (patch.procedureNote !== undefined) out.procedureNote = sanitizeBounded(patch.procedureNote, 60)
+  if (patch.admissionDate !== undefined) {
+    out.admissionDate = LOCAL_DATE_RE.test(patch.admissionDate) ? patch.admissionDate : ""
+  }
+  if (patch.dischargeDate !== undefined) {
+    out.dischargeDate = LOCAL_DATE_RE.test(patch.dischargeDate) ? patch.dischargeDate : ""
+  }
+  return out
+}
+
+function resolveReceiptCaseContext(
+  draft: CaseContext,
+  nurseIdDemo: string
+): CaseContext | undefined {
+  const out: CaseContext = {}
+  const caseId = sanitizeBounded(draft.caseId, 64).trim()
+  if (caseId) out.caseId = caseId
+  const nurseId = sanitizeBounded(nurseIdDemo, 24).trim()
+  if (nurseId) out.nurseIdDemo = nurseId
+  const bed = sanitizeBounded(draft.bedCaseLabel, 40).trim()
+  if (bed) out.bedCaseLabel = bed
+  const doc = sanitizeBounded(draft.treatingDoctorDemo, 40).trim()
+  if (doc) out.treatingDoctorDemo = doc
+  const proc = sanitizeBounded(draft.procedureNote, 60).trim()
+  if (proc) out.procedureNote = proc
+  if (draft.admissionDate && LOCAL_DATE_RE.test(draft.admissionDate)) {
+    out.admissionDate = draft.admissionDate
+  }
+  if (draft.dischargeDate && LOCAL_DATE_RE.test(draft.dischargeDate)) {
+    out.dischargeDate = draft.dischargeDate
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+function caseContextMatches(a: CaseContext | undefined, b: CaseContext | undefined): boolean {
+  const keys = [
+    "caseId",
+    "nurseIdDemo",
+    "bedCaseLabel",
+    "treatingDoctorDemo",
+    "procedureNote",
+    "admissionDate",
+    "dischargeDate",
+  ] as const
+  for (const k of keys) {
+    if ((a?.[k] ?? undefined) !== (b?.[k] ?? undefined)) return false
+  }
+  return true
+}
 
 export function isLegalFrameState(frame: FrameId, voiceState: VoiceState): boolean {
   return LEGAL_FRAME_STATES[frame].includes(voiceState)
@@ -67,18 +185,18 @@ export function buildSessionParseInput(
 ): ParseInput {
   return template.customRegimen
     ? {
-        templateId: template.templateId,
-        stage,
-        raw,
-        quality,
-        templateOverride: template,
-      }
+      templateId: template.templateId,
+      stage,
+      raw,
+      quality,
+      templateOverride: template,
+    }
     : {
-        templateId: template.templateId,
-        stage,
-        raw,
-        quality,
-      }
+      templateId: template.templateId,
+      stage,
+      raw,
+      quality,
+    }
 }
 
 export interface DraftClip {
@@ -103,6 +221,10 @@ export interface RehearsalState {
   frame: FrameId
   voiceState: VoiceState
   consoleTab: "LIVE" | "EVALUATOR"
+  viewRole: ViewRole
+  nurseIdDemo: string
+  handoffTemplateId: TemplateId | null
+  caseContext: CaseContext
   sessionId: string | null
   mode: Mode | null
   originMode: "LIVE" | "EVALUATOR" | null
@@ -154,39 +276,54 @@ export type RehearsalAction =
   | { type: "GO_HOME" }
   | { type: "OPEN_CONSOLE"; tab?: "LIVE" | "EVALUATOR"; notice?: string | null }
   | { type: "SET_CONSOLE_TAB"; tab: "LIVE" | "EVALUATOR" }
+  | { type: "SET_VIEW_ROLE"; viewRole: ViewRole }
+  | { type: "SET_NURSE_ID_DEMO"; value: string }
+  | { type: "HANDOFF_CASE_TO_PATIENT"; wardCase: WardCaseHandoffInput }
+  | {
+      type: "START_CASE_IN_NURSE_DESK"
+      wardCase: WardCaseHandoffInput
+      template: Template
+      sessionId: string
+    }
+  | {
+      type: "START_PATIENT_HANDOFF_REHEARSAL"
+      template: Template
+      sessionId: string
+    }
+  | { type: "UPDATE_CASE_CONTEXT"; patch: Partial<CaseContext> }
   | { type: "SELECT_TEMPLATE"; template: Template; sessionId: string }
   | { type: "SELECT_PRESET"; preset: Preset; template: Template; sessionId: string }
   | { type: "SET_SPEAKER"; speaker: SpeakerTag; sessionId?: string }
   | { type: "SET_LOCALE"; locale: Locale; sessionId?: string }
   | { type: "SET_SPEECH_CONSENT"; consented: boolean }
   | {
-      type: "START_PRACTICE"
-      capabilities?: { secureContext: boolean; speechRecognition: boolean }
-    }
+    type: "START_PRACTICE"
+    capabilities?: { secureContext: boolean; speechRecognition: boolean }
+  }
   | { type: "START_PROMPT_PLAYBACK"; token: number }
   | { type: "END_PROMPT_PLAYBACK"; token: number }
   | { type: "START_LISTENING"; token: number }
   | { type: "LISTENING_QUIET_TIMEOUT"; token: number }
   | { type: "LISTENING_SEGMENT_CAP"; token: number; finalsText: string }
   | {
-      type: "ASR_SEGMENT_ENDED"
-      token: number
-      finalsText: string
-      preservedText?: string
-      endedAt?: number
-      error?: string
-    }
+    type: "ASR_SEGMENT_ENDED"
+    token: number
+    finalsText: string
+    preservedText?: string
+    endedAt?: number
+    error?: string
+  }
   | { type: "BEGIN_SUBMIT_STAGE"; token: number }
   | { type: "SUBMIT_FAILED_DEVICE"; token: number; message: string }
   | {
-      type: "SUBMIT_TURN"
-      token: number
-      stage: Stage
-      input: ParseInput
-      result: ParseResult
-      at: string
-      asrEndedAt?: number
-    }
+    type: "SUBMIT_TURN"
+    token: number
+    stage: Stage
+    input: ParseInput
+    result: ParseResult
+    at: string
+    asrEndedAt?: number
+  }
   | { type: "ADVANCE_TO_STAGE_B" }
   | { type: "START_REPAIR" }
   | { type: "RESUME_AFTER_REPAIR" }
@@ -211,32 +348,32 @@ export type RehearsalAction =
   | { type: "SET_SHOW_ME_STATUS"; status: ShowMeStatus }
   | { type: "APPROVE_AND_SEAL"; token: number; prepared: PreparedCommit }
   | {
-      type: "SELECT_ASSISTED_FOLLOWUP"
-      token: number
-      followUp: FollowUp
-      prepared: PreparedCommit
-    }
+    type: "SELECT_ASSISTED_FOLLOWUP"
+    token: number
+    followUp: FollowUp
+    prepared: PreparedCommit
+  }
   | { type: "RETRY_COMMIT"; token: number }
   | { type: "RETURN_TO_REVIEW" }
   | {
-      type: "COMMIT_SUCCEEDED"
-      token: number
-      record: SessionRecord
-      audio: AudioBlobRecord | null
-    }
+    type: "COMMIT_SUCCEEDED"
+    token: number
+    record: SessionRecord
+    audio: AudioBlobRecord | null
+  }
   | { type: "COMMIT_FAILED"; token: number; error: CommitError }
   | {
-      type: "OPEN_SAVED_RECEIPT"
-      record: SessionRecord
-      audio: AudioBlobRecord | null
-      verificationStatus: VerificationStatus
-      verificationReason?: string | null
-    }
+    type: "OPEN_SAVED_RECEIPT"
+    record: SessionRecord
+    audio: AudioBlobRecord | null
+    verificationStatus: VerificationStatus
+    verificationReason?: string | null
+  }
   | {
-      type: "REVERIFY_RECEIPT"
-      verificationStatus: VerificationStatus
-      verificationReason?: string | null
-    }
+    type: "REVERIFY_RECEIPT"
+    verificationStatus: VerificationStatus
+    verificationReason?: string | null
+  }
   | { type: "DISCARD_DRAFT"; targetFrame: "F1" | "F2"; tab?: "LIVE" | "EVALUATOR" }
   | { type: "CLEAR_NOTICE" }
 
@@ -259,6 +396,10 @@ export function createInitialState(): RehearsalState {
     frame: "F1",
     voiceState: "setup",
     consoleTab: "LIVE",
+    viewRole: "NURSE",
+    nurseIdDemo: loadPersistedNurseIdDemo(),
+    handoffTemplateId: null,
+    caseContext: {},
     sessionId: null,
     mode: null,
     originMode: null,
@@ -568,6 +709,9 @@ export function buildReceiptPayload(
       ...(state.dischargeType === "LAMA" && state.lamaRisksExplained ? { lamaRisksExplained: true } : {}),
       showMeStatus: "NOT_REQUIRED",
       cardSnapshot: buildCardSnapshot(state.template!),
+      ...(resolveReceiptCaseContext(state.caseContext, state.nurseIdDemo)
+        ? { caseContext: resolveReceiptCaseContext(state.caseContext, state.nurseIdDemo) }
+        : {}),
     }
   }
 
@@ -607,6 +751,9 @@ export function buildReceiptPayload(
     ...(state.dischargeType === "LAMA" ? { lamaRisksExplained: true } : {}),
     showMeStatus: resolveShowMeStatus(state),
     cardSnapshot: buildCardSnapshot(state.template!),
+    ...(resolveReceiptCaseContext(state.caseContext, state.nurseIdDemo)
+      ? { caseContext: resolveReceiptCaseContext(state.caseContext, state.nurseIdDemo) }
+      : {}),
   }
 }
 
@@ -618,6 +765,7 @@ function preparedMatchesState(
 ): boolean {
   const { record, audio } = prepared
   const p = record.payload
+  const expectedCaseContext = resolveReceiptCaseContext(state.caseContext, state.nurseIdDemo)
   if (
     record.sessionId !== state.sessionId ||
     p.sessionId !== state.sessionId ||
@@ -629,7 +777,8 @@ function preparedMatchesState(
     p.speaker !== state.speaker ||
     p.revision !== state.revision ||
     p.review.followUp !== expectedFollowUp ||
-    (p.dischargeType ?? "STANDARD") !== state.dischargeType
+    (p.dischargeType ?? "STANDARD") !== state.dischargeType ||
+    !caseContextMatches(p.caseContext, expectedCaseContext)
   ) {
     return false
   }
@@ -715,6 +864,7 @@ export function rehearsalReducer(
       if (state.voiceState === "committing") return state
       return {
         ...createInitialState(),
+        nurseIdDemo: state.nurseIdDemo,
         frame: "F1",
         voiceState: "setup",
         opToken: state.opToken + 1,
@@ -728,9 +878,13 @@ export function rehearsalReducer(
       }
       return {
         ...createInitialState(),
+        nurseIdDemo: state.nurseIdDemo,
         frame: "F2",
         voiceState: "setup",
         consoleTab: action.tab ?? state.consoleTab,
+        viewRole: "NURSE",
+        handoffTemplateId: null,
+        caseContext: {},
         opToken: state.opToken + 1,
         notice: action.notice ?? null,
       }
@@ -741,11 +895,117 @@ export function rehearsalReducer(
       return { ...state, consoleTab: action.tab }
     }
 
+    case "SET_VIEW_ROLE": {
+      if (state.frame !== "F2" || state.voiceState !== "setup") return state
+      if (action.viewRole === "NURSE") {
+        return {
+          ...state,
+          viewRole: "NURSE",
+          handoffTemplateId: null,
+          caseContext: {},
+        }
+      }
+      return {
+        ...state,
+        viewRole: "PATIENT",
+        consoleTab: "LIVE",
+      }
+    }
+
+    case "SET_NURSE_ID_DEMO": {
+      if (state.voiceState === "committing") return state
+      const clean = sanitizeBounded(action.value, 24)
+      persistNurseIdDemo(clean)
+      return {
+        ...state,
+        nurseIdDemo: clean,
+        preparedCommit: null,
+        commitError: null,
+      }
+    }
+
+    case "HANDOFF_CASE_TO_PATIENT": {
+      if (state.frame !== "F2" || state.voiceState !== "setup") return state
+      const wc = action.wardCase
+      return {
+        ...state,
+        viewRole: "PATIENT",
+        consoleTab: "LIVE",
+        handoffTemplateId: wc.assignedTemplateId,
+        caseContext: sanitizeCaseContextDraft({
+          caseId: wc.caseId,
+          bedCaseLabel: wc.bedCaseLabel,
+          treatingDoctorDemo: wc.treatingDoctorDemo,
+          procedureNote: wc.procedureNote,
+          admissionDate: wc.admissionDate,
+          dischargeDate: wc.dischargeDate,
+        }),
+        opToken: state.opToken + 1,
+      }
+    }
+
+    case "START_CASE_IN_NURSE_DESK": {
+      if (state.frame !== "F2" || state.voiceState !== "setup") return state
+      if (!HEX32_RE.test(action.sessionId)) return state
+      if (action.template.templateId !== action.wardCase.assignedTemplateId) return state
+      const wc = action.wardCase
+      return {
+        ...createInitialState(),
+        nurseIdDemo: state.nurseIdDemo,
+        viewRole: "NURSE",
+        handoffTemplateId: null,
+        caseContext: sanitizeCaseContextDraft({
+          caseId: wc.caseId,
+          bedCaseLabel: wc.bedCaseLabel,
+          treatingDoctorDemo: wc.treatingDoctorDemo,
+          procedureNote: wc.procedureNote,
+          admissionDate: wc.admissionDate,
+          dischargeDate: wc.dischargeDate,
+        }),
+        frame: "F3",
+        voiceState: "setup",
+        consoleTab: "LIVE",
+        sessionId: action.sessionId,
+        mode: "LIVE",
+        originMode: "LIVE",
+        template: action.template,
+        showMeStatus: defaultShowMeForTemplate(action.template),
+        presetId: null,
+        opToken: state.opToken + 1,
+      }
+    }
+
+    case "START_PATIENT_HANDOFF_REHEARSAL": {
+      if (state.frame !== "F2" || state.voiceState !== "setup") return state
+      if (!HEX32_RE.test(action.sessionId)) return state
+      return {
+        ...createInitialState(),
+        nurseIdDemo: state.nurseIdDemo,
+        viewRole: "PATIENT",
+        handoffTemplateId: state.handoffTemplateId,
+        caseContext: state.caseContext,
+        frame: "F3",
+        voiceState: "setup",
+        consoleTab: "LIVE",
+        sessionId: action.sessionId,
+        mode: "LIVE",
+        originMode: "LIVE",
+        template: action.template,
+        showMeStatus: defaultShowMeForTemplate(action.template),
+        presetId: null,
+        opToken: state.opToken + 1,
+      }
+    }
+
     case "SELECT_TEMPLATE": {
       if (state.frame !== "F2" || state.voiceState !== "setup") return state
       if (!HEX32_RE.test(action.sessionId)) return state
       return {
         ...createInitialState(),
+        nurseIdDemo: state.nurseIdDemo,
+        viewRole: "NURSE",
+        handoffTemplateId: null,
+        caseContext: {},
         frame: "F3",
         voiceState: "setup",
         consoleTab: "LIVE",
@@ -765,6 +1025,10 @@ export function rehearsalReducer(
       if (!HEX32_RE.test(action.sessionId)) return state
       return {
         ...createInitialState(),
+        nurseIdDemo: state.nurseIdDemo,
+        viewRole: "NURSE",
+        handoffTemplateId: null,
+        caseContext: {},
         frame: "F3",
         voiceState: "setup",
         consoleTab: "EVALUATOR",
@@ -1416,6 +1680,25 @@ export function rehearsalReducer(
       }
     }
 
+    case "UPDATE_CASE_CONTEXT": {
+      if (
+        state.frame !== "F6" ||
+        (state.voiceState !== "nurse_review" && state.voiceState !== "assisted_review")
+      ) {
+        return state
+      }
+      const nextCaseContext = {
+        ...state.caseContext,
+        ...sanitizeCaseContextDraft(action.patch),
+      }
+      return {
+        ...state,
+        caseContext: nextCaseContext,
+        preparedCommit: null,
+        commitError: null,
+      }
+    }
+
     case "APPROVE_AND_SEAL": {
       const guard = canApproveAndSeal(state)
       if (!guard.ok) return state
@@ -1536,6 +1819,10 @@ export function rehearsalReducer(
       if (state.voiceState === "committing") return state
       return {
         ...createInitialState(),
+        nurseIdDemo: state.nurseIdDemo,
+        viewRole: "NURSE",
+        handoffTemplateId: null,
+        caseContext: {},
         frame: action.targetFrame,
         voiceState: "setup",
         consoleTab: action.tab ?? state.consoleTab,

@@ -5,8 +5,8 @@ A browser-based Hindi/Hinglish teach-back rehearsal using fictional, non-PHI dis
 **Run locally** — `docker compose up --build` → http://localhost:3000 (`3000:80`, no `.env` or API key).
 **Live URL** — https://samjha-one.vercel.app/ · **Green Linux Compose CI (`847b949`)** — https://github.com/varunagarwal13/Built-for-BHARAT/actions/runs/46248178541 (Ubuntu 24.04 Linux Compose Smoke).
 **60-second judge path** — Try a Recorded Request → Politeness reflex → Start practice → Run sample answer → RED 0/3. Choose another card → Discard rehearsal → Full teach-back and scenario → Elder Self → Start practice → Run sample answer → Agla sawaal → Run sample answer → Review demo. At review, select I checked the answers, then Approve & Seal to open the receipt. Use Skip audio when shown.
-**Verification** — 114 Vitest unit tests across 9 suites · 29 Chromium Playwright specs across 7 E2E suites.
-**Evaluator & Ward Tools** — F2 Custom Ward Card Creator (parameterized `customRegimen`, protocol-consistency guard requiring displayed `order` to match the selected scoring protocol, offline Ward Protocol Pack `.json` with `Scored rehearsal unavailable` inspection/export for mismatched legacy cards), F2 Wispr Parser Sandbox, Saved Receipts Ward Audit `.csv`, and F7 1080×1350 Family Card PNG.
+**Verification** — 130 Vitest unit tests across 10 suites · 32 Chromium Playwright specs across 8 E2E suites.
+**Evaluator & Ward Tools** — Dual-View Bedside Handoff (`Nurse Desk` ↔ `Patient View`), isolated local Ward Cases roster (`samajh_ward_cases_v1`, zero PHI), F2 Custom Ward Card Creator (parameterized `customRegimen`, protocol-consistency guard requiring displayed `order` to match the selected scoring protocol, offline Ward Protocol Pack `.json` with `Scored rehearsal unavailable` inspection/export for mismatched legacy cards), F2 Wispr Parser Sandbox, Saved Receipts Ward Audit `.csv`, and F7 1080×1350 Family Card PNG.
 **Speech, Offline Boundary & Architecture** — Offline scripted evaluator and local scoring, Stage A text recovery, and browser Web Speech for the live two-stage path (Wispr Flow Desktop operates as an external OS dictation input); browser-local zero-API-key storage, SHA-256 receipts, 5-second mono PCM16 WAV (at the browser's decoded sample rate), and PNG export (`wispr-flow-import.csv` is a separate 1-column desktop import; live browser Web Speech ASR uses the browser's speech service when online and requires explicit consent disclosure on `F3`). Technical & hospital IT spec: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 **Provenance** — Synthetic reconstructions for rehearsal. Human approval is required. The receipt digest checks local content integrity.
 
@@ -52,7 +52,7 @@ In an isolated headless Chromium run with scripted input, the full **60-second j
 
 ---
 
-## 3. Deterministic Indic NLU & Custom Regimen Parser (`30/30` Oracle + `24` Indic NLU + `4` Regimen Matrix)
+## 3. Deterministic Indic NLU & Custom Regimen Parser (`30/30` Oracle + `24` Indic NLU + `7` Regimen Matrix)
 
 `parseMedicalTeachBack(input: ParseInput): ParseResult` in [`src/domain/parser.ts`](src/domain/parser.ts) is pure, stateless, and synchronous:
 

@@ -35,6 +35,7 @@ export type ShowMeStatus =
 export type ReceiptKind = "LIVE_REHEARSAL" | "EVALUATOR_DEMO" | "ASSISTED_FOLLOWUP"
 export type ClipDisposition = "ATTACHED" | "DECLINED" | "DEVICE_UNAVAILABLE" | "SCRIPTED" | "ASSISTED"
 export type Earcon = "MIC_LIVE" | "SLOT_RESULT" | "RECEIPT_SEALED"
+export type ViewRole = "NURSE" | "PATIENT"
 
 export interface Lexeme {
   id: string
@@ -167,6 +168,15 @@ export interface CardSnapshot {
   titleEn?: string
   medicationChange?: string
 }
+export interface CaseContext {
+  caseId?: string
+  nurseIdDemo?: string
+  bedCaseLabel?: string
+  treatingDoctorDemo?: string
+  procedureNote?: string
+  admissionDate?: string
+  dischargeDate?: string
+}
 export interface ReceiptPayload {
   schemaVersion: 1
   parserVersion: "p1"
@@ -193,6 +203,7 @@ export interface ReceiptPayload {
   lamaRisksExplained?: boolean
   showMeStatus?: ShowMeStatus
   cardSnapshot?: CardSnapshot
+  caseContext?: CaseContext
 }
 export type TeachBackReceipt = ReceiptPayload
 export interface SessionRecord {
