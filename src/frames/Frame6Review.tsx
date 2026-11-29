@@ -237,31 +237,22 @@ export function Frame6Review({
           <div className="surface-decision action-row space-y-5 p-6 lg:p-8">
             {!storageAvailable && (
               <div
-                role="alert"
-                className="space-y-3 border border-[#D8E2EF] border-l-4 border-l-[#DC2626] bg-[#EEF4FF] p-4 text-sm text-[#07164D]"
+                role="status"
+                aria-label={storageError ?? "Local storage unavailable"}
+                className="flex flex-wrap items-center justify-between gap-2 border border-[#D8E2EF] border-l-4 border-l-[#D97706] bg-[#EEF4FF] px-4 py-3 text-sm font-semibold text-[#07164D]"
               >
-                <div className="flex items-center gap-2 font-bold">
-                  <AlertTriangle className="size-4 text-[#DC2626]" aria-hidden="true" />
-                  <span>Receipt could not be saved</span>
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="size-4 shrink-0 text-[#D97706]" aria-hidden="true" />
+                  <span>Local storage unavailable — download JSON/PNG before closing tab.</span>
                 </div>
-                <p>{storageError ?? "IndexedDB storage is unavailable in this browser session."}</p>
-                <div className="flex flex-wrap gap-3">
-                  <Button
-                    type="button"
-                    onClick={onRetryStorage}
-                    className="primary-action min-h-12 rounded-[var(--control-radius)] px-4 text-sm font-bold"
-                  >
-                    Retry storage
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={onDiscardExit}
-                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 text-sm font-semibold text-[#07164D]"
-                  >
-                    Discard rehearsal
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onRetryStorage}
+                  className="min-h-10 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#07164D]"
+                >
+                  Retry storage
+                </Button>
               </div>
             )}
 
@@ -425,7 +416,7 @@ export function Frame6Review({
                 <div className="flex flex-wrap gap-3">
                   <Button
                     type="button"
-                    disabled={isCommitting || !sealCheck.ok || !storageAvailable}
+                    disabled={isCommitting || !sealCheck.ok}
                     onClick={onApproveAndSeal}
                     className="primary-action min-h-12 rounded-[var(--control-radius)] px-6 font-bold"
                   >
@@ -467,7 +458,7 @@ export function Frame6Review({
                 <div className="flex flex-wrap gap-3">
                   <Button
                     type="button"
-                    disabled={isCommitting || !storageAvailable}
+                    disabled={isCommitting}
                     onClick={() => onSelectFollowUp("REEXPLAINED")}
                     className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
                   >
@@ -475,7 +466,7 @@ export function Frame6Review({
                   </Button>
                   <Button
                     type="button"
-                    disabled={isCommitting || !storageAvailable}
+                    disabled={isCommitting}
                     onClick={() => onSelectFollowUp("CAREGIVER_HELP")}
                     className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
                   >
@@ -483,7 +474,7 @@ export function Frame6Review({
                   </Button>
                   <Button
                     type="button"
-                    disabled={isCommitting || !storageAvailable}
+                    disabled={isCommitting}
                     onClick={() => onSelectFollowUp("FURTHER_COUNSELING")}
                     className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
                   >

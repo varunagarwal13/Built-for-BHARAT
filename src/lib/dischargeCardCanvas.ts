@@ -773,13 +773,33 @@ function renderCardToCanvas(record: SessionRecord): HTMLCanvasElement {
   return canvas
 }
 
+const FONT_READY_TIMEOUT_MS = 1_500
+
+function dataUrlToPngBlob(canvas: HTMLCanvasElement): Blob {
+  const dataUrl = canvas.toDataURL("image/png")
+  const commaIdx = dataUrl.indexOf(",")
+  if (commaIdx === -1) {
+    throw new Error("Could not encode PNG image from canvas")
+  }
+  const base64 = dataUrl.slice(commaIdx + 1)
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new Blob([bytes], { type: "image/png" })
+}
+
 /**
  * Render an offline 1080×1350 PNG Bilingual Family Discharge Summary Card for a verified receipt.
  */
 export async function renderFamilyCardBlob(record: SessionRecord): Promise<Blob> {
   if (typeof document !== "undefined" && "fonts" in document && document.fonts?.ready) {
     try {
-      await document.fonts.ready
+      await Promise.race([
+        document.fonts.ready,
+        new Promise<void>(resolve => setTimeout(resolve, FONT_READY_TIMEOUT_MS)),
+      ])
     } catch {
       // Fall back cleanly if font readiness promise rejects in stripped headless shells.
     }
@@ -787,11 +807,15 @@ export async function renderFamilyCardBlob(record: SessionRecord): Promise<Blob>
   const canvas = renderCardToCanvas(record)
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(blob => {
-      if (!blob) {
-        reject(new Error("Could not encode PNG image from canvas"))
+      if (blob) {
+        resolve(blob)
         return
       }
-      resolve(blob)
+      try {
+        resolve(dataUrlToPngBlob(canvas))
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error("Could not encode PNG image from canvas"))
+      }
     }, "image/png")
   })
 }

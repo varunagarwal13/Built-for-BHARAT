@@ -6,7 +6,7 @@ export interface LevelAnalysis {
   isClipped: boolean
 }
 
-export const SILENCE_PEAK_RMS_THRESHOLD = 0.003
+export const SILENCE_PEAK_RMS_THRESHOLD = 0.004
 export const CLIPPING_SAMPLE_THRESHOLD = 0.99
 export const CLIPPING_FRAME_SAMPLE_FRACTION = 0.05
 export const CLIPPING_TOTAL_FRAME_FRACTION = 0.2

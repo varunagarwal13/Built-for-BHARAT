@@ -22,6 +22,7 @@ export function Frame7Receipt({
   headingRef,
   state,
   isPlayingReminder,
+  storageUnavailable = false,
   onPlayReminder,
   onStopReminder,
   onVerifyAgain,
@@ -31,6 +32,7 @@ export function Frame7Receipt({
   headingRef: React.RefObject<HTMLHeadingElement | null>
   state: RehearsalState
   isPlayingReminder: boolean
+  storageUnavailable?: boolean
   onPlayReminder: () => void
   onStopReminder: () => void
   onVerifyAgain: () => void
@@ -379,6 +381,14 @@ export function Frame7Receipt({
                 )}
               </div>
 
+              {storageUnavailable && (
+                <p
+                  role="status"
+                  className="border-l-4 border-[#D97706] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#07164D]"
+                >
+                  Local storage unavailable — download JSON/PNG before closing tab.
+                </p>
+              )}
               {cardNote && (
                 <p role="status" className="text-xs font-semibold text-[#0E3AD9]">
                   {cardNote}

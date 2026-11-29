@@ -242,6 +242,7 @@ export function WisprParserSandbox() {
 
             <textarea
               id="wispr-sandbox-input"
+              aria-label="Spoken or dictated text (hi-IN / Hinglish)"
               lang="hi-IN"
               rows={3}
               maxLength={400}

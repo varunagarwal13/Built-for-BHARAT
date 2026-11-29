@@ -8,6 +8,9 @@ forensic_work/
 test-results/
 playwright-report/
 .playwright-mcp/
+.DS_Store
+Thumbs.db
+*.log
 *.[mM][pP]4
 *.[wW][aA][vV]
 *.[zZ][iI][pP]

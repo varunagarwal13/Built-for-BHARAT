@@ -17,9 +17,17 @@ export type AudioOwner = "IDLE" | "OUTPUT" | "ASR" | "RELEASE" | "RECORDING"
 const QUIET_PROMPT_MS = 12_000
 const SEGMENT_CAP_MS = 30_000
 const OUTPUT_DRAIN_GAP_MS = 250
-const TTS_WATCHDOG_MS = 8_000
+const STOP_WATCHDOG_MS = 1_200
+const ERROR_END_WATCHDOG_MS = 450
 const RECORDER_DURATION_MS = 5_000
 const RECORDER_STARTUP_TIMEOUT_MS = 4_000
+
+export const LIVE_MIC_FALLBACK_HINT =
+  "Live mic unavailable — dictate here with Wispr Flow or type"
+
+export function computeTtsWatchdogMs(text: string): number {
+  return Math.min(15_000, Math.max(4_000, text.length * 110 + 2_500))
+}
 
 const CANDIDATE_RECORDING_MIMES = [
   "audio/webm;codecs=opus",
@@ -43,7 +51,7 @@ export interface RecognitionRunCallbacks {
   onFinalsChanged?: (joined: string) => void
   onQuietTimeout?: () => void
   onSegmentCap?: (finalsText: string) => void
-  onEnded?: (info: { finalsText: string; endedAt: number; error?: string }) => void
+  onEnded?: (info: { finalsText: string; preservedText?: string; endedAt: number; error?: string }) => void
 }
 
 export interface RecordCallbacks {
@@ -75,6 +83,9 @@ export class AudioController {
   private accumulator = new SegmentAccumulator()
   private quietTimer: ReturnType<typeof setTimeout> | null = null
   private capTimer: ReturnType<typeof setTimeout> | null = null
+  private stopWatchdogTimer: ReturnType<typeof setTimeout> | null = null
+  private errorEndWatchdogTimer: ReturnType<typeof setTimeout> | null = null
+  private activeAsrForceFinish: ((forcedError?: string) => void) | null = null
 
   private activeStream: MediaStream | null = null
   private activeRecorder: MediaRecorder | null = null
@@ -141,7 +152,7 @@ export class AudioController {
     this.owner = "OUTPUT"
     const abortCtrl = new AbortController()
     this.activeOutputAbort = abortCtrl
-    const watchdogMs = options.watchdogMs ?? TTS_WATCHDOG_MS
+    const watchdogMs = options.watchdogMs ?? computeTtsWatchdogMs(text)
 
     try {
       try {
@@ -236,6 +247,14 @@ export class AudioController {
       clearTimeout(this.capTimer)
       this.capTimer = null
     }
+    if (this.stopWatchdogTimer !== null) {
+      clearTimeout(this.stopWatchdogTimer)
+      this.stopWatchdogTimer = null
+    }
+    if (this.errorEndWatchdogTimer !== null) {
+      clearTimeout(this.errorEndWatchdogTimer)
+      this.errorEndWatchdogTimer = null
+    }
   }
 
   private async ensureQuietOutputGap(): Promise<void> {
@@ -291,7 +310,7 @@ export class AudioController {
       }
 
       const runId = ++this.activeAsrRunId
-      const latch = createReleaseLatch(recognition)
+      const latch = createReleaseLatch(recognition, { timeoutMs: STOP_WATCHDOG_MS })
       this.activeRecognition = recognition
       this.activeLatch = latch
 
@@ -312,9 +331,50 @@ export class AudioController {
       }, SEGMENT_CAP_MS)
 
       let lastError: string | undefined
+      let finalized = false
+
+      const finishRun = (forcedError?: string) => {
+        if (finalized) return
+        finalized = true
+        this.clearAsrTimers()
+        if (this.activeAsrForceFinish === finishRun) {
+          this.activeAsrForceFinish = null
+        }
+        if (forcedError) {
+          try {
+            recognition.abort?.() ?? recognition.stop()
+          } catch {
+            // Ignore hardware abort error on stuck recognition session
+          }
+        }
+        if (this.activeRecognition === recognition) {
+          this.activeRecognition = null
+        }
+        if (forcedError && this.activeLatch === latch) {
+          this.activeLatch = null
+        }
+        if (this.owner === "ASR") {
+          this.owner = "IDLE"
+        }
+        if (gen !== this.generation) return
+        const resolvedError = forcedError ?? lastError
+        const endedAt = latch.getEndedAt() ?? performance.now()
+        if (!resolvedError) {
+          this.lastAsrEndedAt = endedAt
+        } else {
+          this.lastAsrEndedAt = null
+        }
+        params.callbacks?.onEnded?.({
+          finalsText: this.accumulator.getJoinedFinals(),
+          preservedText: this.accumulator.getCombinedPreservedText(),
+          endedAt,
+          error: resolvedError,
+        })
+      }
+      this.activeAsrForceFinish = finishRun
 
       recognition.addEventListener("result", (ev: Event) => {
-        if (gen !== this.generation) return
+        if (gen !== this.generation || finalized) return
         armQuietTimer()
         const speechEv = ev as SpeechRecognitionEventLike
         const startIdx = speechEv.resultIndex ?? 0
@@ -329,35 +389,26 @@ export class AudioController {
       })
 
       recognition.addEventListener("error", (ev: Event) => {
-        if (gen !== this.generation) return
+        if (gen !== this.generation || finalized) return
         const errName = (ev as Event & { error?: string }).error ?? "speech-error"
-        if (errName !== "no-speech" && errName !== "aborted") {
-          lastError = errName
-        }
+        lastError =
+          errName === "network" ||
+          errName === "not-allowed" ||
+          errName === "audio-capture" ||
+          errName === "no-speech" ||
+          errName === "aborted"
+            ? LIVE_MIC_FALLBACK_HINT
+            : errName
+        if (this.errorEndWatchdogTimer !== null) clearTimeout(this.errorEndWatchdogTimer)
+        this.errorEndWatchdogTimer = setTimeout(() => {
+          finishRun(lastError)
+        }, ERROR_END_WATCHDOG_MS)
       })
 
       recognition.addEventListener(
         "end",
         () => {
-          this.clearAsrTimers()
-          if (this.activeRecognition === recognition) {
-            this.activeRecognition = null
-          }
-          if (this.owner === "ASR") {
-            this.owner = "IDLE"
-          }
-          if (gen !== this.generation) return
-          const endedAt = latch.getEndedAt() ?? performance.now()
-          if (!lastError) {
-            this.lastAsrEndedAt = endedAt
-          } else {
-            this.lastAsrEndedAt = null
-          }
-          params.callbacks?.onEnded?.({
-            finalsText: this.accumulator.getJoinedFinals(),
-            endedAt,
-            error: lastError,
-          })
+          finishRun()
         },
         { once: true }
       )
@@ -366,6 +417,7 @@ export class AudioController {
       return gen
     } catch (err) {
       this.clearAsrTimers()
+      this.activeAsrForceFinish = null
       this.activeRecognition = null
       this.activeLatch = null
       if (this.owner === "ASR") {
@@ -376,12 +428,26 @@ export class AudioController {
   }
 
   stopRecognitionOnce(): void {
-    this.clearAsrTimers()
+    if (this.quietTimer !== null) {
+      clearTimeout(this.quietTimer)
+      this.quietTimer = null
+    }
+    if (this.capTimer !== null) {
+      clearTimeout(this.capTimer)
+      this.capTimer = null
+    }
     if (!this.activeRecognition) return
+    if (this.stopWatchdogTimer !== null) {
+      clearTimeout(this.stopWatchdogTimer)
+    }
+    const forceFinish = this.activeAsrForceFinish
+    this.stopWatchdogTimer = setTimeout(() => {
+      forceFinish?.(LIVE_MIC_FALLBACK_HINT)
+    }, STOP_WATCHDOG_MS)
     try {
       this.activeRecognition.stop()
     } catch {
-      // Ignore already-stopped engine
+      forceFinish?.(LIVE_MIC_FALLBACK_HINT)
     }
   }
 
@@ -417,6 +483,9 @@ export class AudioController {
 
   /** Verify or wait for the 250 ms post-ASR hardware release interval without opening getUserMedia. */
   async confirmHardwareRelease(): Promise<number> {
+    if (this.owner === "OUTPUT") {
+      this.cancelOutput()
+    }
     if (this.owner !== "IDLE" && this.owner !== "ASR") {
       throw new Error(`Cannot verify mic release while owner is ${this.owner}`)
     }
@@ -643,7 +712,7 @@ export class AudioController {
       this.activeRecorder = null
 
       if (analysis.isSilent) {
-        throw new Error("No speech level detected — please retake closer to the microphone")
+        throw new Error("Clip sounds silent — re-record closer or continue without clip")
       }
       if (analysis.isClipped) {
         throw new Error("Audio distorted/saturated — please retake slightly farther from the microphone")
@@ -733,8 +802,10 @@ export class AudioController {
     try {
       await audio.play()
     } catch {
-      this.stopPreview()
-      callbacks.onError?.("Playback blocked by browser")
+      if (this.activePreviewAudio === audio) {
+        this.stopPreview()
+        callbacks.onError?.("Playback blocked by browser")
+      }
     }
   }
 

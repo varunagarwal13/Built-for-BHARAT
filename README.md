@@ -5,9 +5,9 @@ A browser-based Hindi/Hinglish teach-back rehearsal using fictional, non-PHI dis
 **Run locally** — `docker compose up --build` → http://localhost:3000 (`3000:80`, no `.env` or API key).
 **Live URL** — https://samjha-one.vercel.app/ (working through Dec 2, 2026). · **Demo Video** — Pending verified link. · **Green CI Run** — https://github.com/varunagarwal13/Built-for-BHARAT/actions (verified green on Ubuntu 24.04 Linux Compose Smoke).
 **60-second judge path** — Try a Recorded Request → Politeness reflex → Start practice → Run sample answer → RED 0/3. Choose another card → Discard rehearsal → Full teach-back and scenario → Start practice → Run sample answer → Agla sawaal → Run sample answer → Review demo. At review, select I checked the answers, then Approve & Seal to open the receipt. Use Skip audio when shown.
-**Verification** — 55 unit tests · 5 checked-in browser cases.
-**Evaluator tools** — F2 Wispr Parser Sandbox and F7 1080×1350 Family Card PNG.
-**Speech and dictionary** — Live mode uses browser Web Speech, which may process speech online. `wispr-flow-import.csv` is a separate desktop import.
+**Verification** — 110 Vitest unit tests across 9 suites · 19 Chromium Playwright specs across 6 E2E suites.
+**Evaluator & Ward Tools** — F2 Custom Ward Card Creator (parameterized `customRegimen`, NABH ACC-12/13 & AHRQ Show-Me metadata, offline Ward Protocol Pack `.json`), F2 Wispr Parser Sandbox, Saved Receipts Ward Audit `.csv`, and F7 1080×1350 Family Card PNG.
+**Speech, Offline Boundary & Architecture** — Browser-local zero-API-key scoring, storage, SHA-256 receipts, 5s WAV capture, and PNG export; offline-capable via manual or Wispr Flow input fallback (live browser Web Speech ASR uses the browser's speech service when online and requires explicit consent disclosure on `F3`). `wispr-flow-import.csv` is a separate 1-column desktop import. Technical & hospital IT spec: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 **Provenance** — Synthetic reconstructions for rehearsal. Human approval is required. The receipt digest checks local content integrity.
 
 ---
@@ -44,7 +44,7 @@ In an isolated headless Chromium run with scripted input, the full **60-second j
 1. Open [http://localhost:3000](http://localhost:3000) (`F1`) and click **Try a Recorded Request**.
 2. In **Choose a discharge card** (`F2`), test either:
    - **Evaluator presets**: `Full teach-back and scenario` (`full_pass`), `Politeness reflex` (`politeness`), `Dangerous dose conflict` (`dose_conflict`), `Negation trap` (`negation_trap`), or `Noisy or interrupted answer` (`noisy`).
-   - **Wispr Parser Sandbox**: a local, offline input panel directly on `F2` that feeds pasted or dictated text straight into deterministic `parseMedicalTeachBack` (`p1/d1`) and visualizes `±3` Hindi negation scope (`Δ3` in-scope vs `Δ4` stray). It uses no Wispr SDK and has no built-in Wispr Flow ASR runtime.
+   - **Wispr Parser Sandbox**: a browser-local deterministic input panel directly on `F2` that feeds pasted or dictated text straight into deterministic `parseMedicalTeachBack` (`p1/d1`) and visualizes `±3` Hindi negation scope (`Δ3` in-scope vs `Δ4` stray). It uses no Wispr SDK and has no built-in Wispr Flow ASR runtime.
 3. On **Who will answer?** (`F3`), select an observed speaker (**Elder Self** or **Caregiver Co-Verified**) and click **Start practice**.
 4. Advance through Stage A (`F4`, **Apne shabdon mein batayein**) and Stage B (`F5`, **Ab kya karenge?**) with **Run sample answer** (**Skip audio** skips optional local voice playback if voices are installed), then click **Review demo**.
 5. On **Review before sealing** (`F6`), check **I checked the answers** and click **Approve & Seal** to write the canonical receipt (`EVALUATOR_DEMO`, `clipDisposition: "SCRIPTED"`) and SHA-256 digest to IndexedDB (`F7`).
@@ -52,19 +52,19 @@ In an isolated headless Chromium run with scripted input, the full **60-second j
 
 ---
 
-## 3. Deterministic Hinglish Parser (`30/30` Suite)
+## 3. Deterministic Indic NLU & Custom Regimen Parser (`30/30` Oracle + `24` Indic NLU + `4` Regimen Matrix)
 
 `parseMedicalTeachBack(input: ParseInput): ParseResult` in [`src/domain/parser.ts`](src/domain/parser.ts) is pure, stateless, and synchronous:
 
 - Preserves raw UTF-16 spans, punctuation, Roman/Devanagari tokens, and `±3`-token clause negation scope without hallucinating missing slots or choosing between conflicting ASR alternatives.
-- Separates core 3-slot teach-back comprehension (`dose_qty`, `timing_food`, `prohibition_or_redflag`) from explicit `frequency` when specified on a card.
+- Separates core 3-slot teach-back comprehension (`dose_qty`, `timing_food`, `prohibition_or_redflag`) from explicit `frequency` when specified on a card, and supports parameterized `customRegimen` cards (`route`, `timing`, `frequencyPerDay`, `doseUnits`).
 - Enforces Stage B independence (`READY` on Stage A never satisfies Stage B, and conflicting immediate actions veto `ASK_NURSE`).
 - Maps authorized clinician aliases (`"doctor"`, `"डॉक्टर"`, `"डाक्टर"`) onto the `nurse` lexeme (`d1`).
 
-Run the parser oracle suite:
+Run the parser and custom-regimen suites:
 
 ```sh
-npx vitest run tests/hinglish-parser.test.ts --reporter=verbose
+npx vitest run tests/hinglish-parser.test.ts tests/indic-nlu.test.ts tests/custom-regimen.test.ts --reporter=verbose
 ```
 
 ---
@@ -93,14 +93,20 @@ All parser rules and UI paths run from the bundled local seed cleanly whether or
 
 ## 6. Local Verification Commands
 
-Run cleanly in order from repository root:
+Run cleanly in order from repository root (verified against [`package.json`](package.json) scripts; see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for full state machine, NLU, and interop schemas):
 
 ```sh
 npm ci
-npx tsc --noEmit
-npx tsc --noEmit -p tsconfig.app.json
-npx vitest run
-npx vite build
+npm run typecheck
+npm test
+npm run build
 docker compose config
 npx playwright test --reporter=list
+```
+
+Local dev / preview servers:
+
+```sh
+npm run dev      # Vite dev server
+npm run preview  # Serves compiled dist/ locally
 ```

@@ -29,6 +29,7 @@ import {
   defaultDb,
   listSavedReceipts,
   triggerBlobDownload,
+  verifyReceiptSync,
 } from "../storage"
 import { LiveSlotDiff, ParserEvidenceStrip, PolitenessMeter } from "./EvidencePanels"
 
@@ -214,33 +215,59 @@ export function SavedReceiptsDialog({
         )}
         {!loading && !error && records.length > 0 && (
           <ul className="divide-y divide-[#D8E2EF] border-y border-[#D8E2EF]">
-            {records.map(rec => (
-              <li key={rec.sessionId}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenChange(false)
-                    onSelectReceipt(rec.sessionId)
-                  }}
-                  className="flex min-h-12 w-full flex-col items-start gap-1 bg-[#FFFFFF] px-3 py-3 text-left text-sm text-[#07164D] hover:bg-[#EEF4FF]"
-                >
-                  <div className="flex w-full flex-wrap items-center justify-between gap-2 font-semibold">
-                    <span>
-                      {formatReceiptKindLabel(rec.kind)} ·{" "}
-                      {rec.payload.cardSnapshot?.titleEn ?? rec.payload.template.title}
-                    </span>
-                    <span className="evidence text-xs text-[#07164D]/75">…{rec.sessionId.slice(-6)}</span>
-                  </div>
-                  <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-[#07164D]/80">
-                    <span>
-                      {rec.payload.speaker}
-                      {rec.payload.dischargeType === "LAMA" ? " · LAMA" : ""}
-                    </span>
-                    <span className="tabular-nums">{new Date(rec.createdAt).toLocaleString()}</span>
-                  </div>
-                </button>
-              </li>
-            ))}
+            {records.map((rec, idx) => {
+              const integrity = verifyReceiptSync(rec)
+              const safeId =
+                typeof rec?.sessionId === "string" && rec.sessionId.length > 0
+                  ? rec.sessionId
+                  : `corrupted-${idx}`
+              const titleText =
+                rec?.payload?.cardSnapshot?.titleEn ??
+                rec?.payload?.template?.title ??
+                "Corrupted record"
+              const speakerText = rec?.payload?.speaker ?? "Unknown speaker"
+              const createdLabel =
+                typeof rec?.createdAt === "string" && !Number.isNaN(Date.parse(rec.createdAt))
+                  ? new Date(rec.createdAt).toLocaleString()
+                  : "Invalid timestamp"
+              return (
+                <li key={`${safeId}-${idx}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof rec?.sessionId !== "string") return
+                      onOpenChange(false)
+                      onSelectReceipt(rec.sessionId)
+                    }}
+                    className={`flex min-h-12 w-full flex-col items-start gap-1 bg-[#FFFFFF] px-3 py-3 text-left text-sm text-[#07164D] hover:bg-[#EEF4FF] ${
+                      !integrity.ok ? "border-l-4 border-l-[#DC2626]" : ""
+                    }`}
+                  >
+                    <div className="flex w-full flex-wrap items-center justify-between gap-2 font-semibold">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span>
+                          {rec?.kind ? formatReceiptKindLabel(rec.kind) : "Corrupted receipt"} ·{" "}
+                          {titleText}
+                        </span>
+                        {!integrity.ok && (
+                          <span className="evidence rounded-[var(--radius-inset)] border border-[#DC2626] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-bold text-[#DC2626]">
+                            Tampered / Unverifiable
+                          </span>
+                        )}
+                      </span>
+                      <span className="evidence text-xs text-[#07164D]/75">…{safeId.slice(-6)}</span>
+                    </div>
+                    <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-[#07164D]/80">
+                      <span>
+                        {speakerText}
+                        {rec?.payload?.dischargeType === "LAMA" ? " · LAMA" : ""}
+                      </span>
+                      <span className="tabular-nums">{createdLabel}</span>
+                    </div>
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         )}
 

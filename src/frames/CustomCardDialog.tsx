@@ -11,7 +11,14 @@ import {
 } from "@/components/ui/dialog"
 import type {
   BilingualNote,
+  CustomRegimen,
+  CustomRegimenDose,
+  CustomRegimenFrequency,
+  CustomRegimenRoute,
+  CustomRegimenTiming,
   MedicationChange,
+  ScenarioRule,
+  SlotId,
   Template,
   TemplateId,
 } from "../domain/contracts"
@@ -47,6 +54,7 @@ export interface SavedCustomCardEntry {
   followUpWindow?: BilingualNote
   wardHelpline?: string
   requiresShowMeCheck?: boolean
+  customRegimen?: CustomRegimen
   fromPack?: boolean
 }
 
@@ -61,6 +69,7 @@ export interface CustomWardTemplateInput {
   followUpWindow?: BilingualNote
   wardHelpline?: string
   requiresShowMeCheck?: boolean
+  customRegimen?: CustomRegimen
 }
 
 export interface WardProtocolPackV1 {
@@ -93,6 +102,113 @@ export const PROTOCOL_OPTIONS: ReadonlyArray<{
 
 const VALID_PROTOCOL_IDS = new Set<TemplateId>(["morning_tablet", "eye_drop", "maternity_label"])
 const VALID_MED_CHANGES = new Set<MedicationChange>(["NEW", "DOSE_CHANGED", "STOP_OLD_MED"])
+const VALID_REGIMEN_ROUTES = new Set<CustomRegimenRoute>(["TABLET", "DROPS", "INHALER"])
+const VALID_REGIMEN_TIMINGS = new Set<CustomRegimenTiming>(["BEFORE_FOOD", "AFTER_FOOD", "BEDTIME"])
+const VALID_REGIMEN_FREQS = new Set<CustomRegimenFrequency>([1, 2, 3])
+const VALID_REGIMEN_DOSES = new Set<CustomRegimenDose>([0.5, 1, 2])
+
+/** Validate and clone an optional parameterized CustomRegimen configuration fail-closed. */
+export function sanitizeCustomRegimen(raw: unknown): CustomRegimen | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const obj = raw as Partial<CustomRegimen>
+  if (
+    !obj.route ||
+    !VALID_REGIMEN_ROUTES.has(obj.route) ||
+    !obj.timing ||
+    !VALID_REGIMEN_TIMINGS.has(obj.timing) ||
+    !obj.frequencyPerDay ||
+    !VALID_REGIMEN_FREQS.has(obj.frequencyPerDay) ||
+    obj.doseUnits === undefined ||
+    !VALID_REGIMEN_DOSES.has(obj.doseUnits)
+  ) {
+    return undefined
+  }
+  return {
+    route: obj.route,
+    timing: obj.timing,
+    frequencyPerDay: obj.frequencyPerDay,
+    doseUnits: obj.doseUnits,
+  }
+}
+
+/** Render a concise bedside regimen string, e.g. "1 tablet · After meal (PC) · 2× daily". */
+export function formatCustomRegimenSummary(regimen: CustomRegimen): string {
+  const unitWord =
+    regimen.route === "DROPS" ? "drop" : regimen.route === "INHALER" ? "puff" : "tablet"
+  const timingText =
+    regimen.timing === "AFTER_FOOD"
+      ? "After meal (PC)"
+      : regimen.timing === "BEDTIME"
+        ? "At bedtime (HS)"
+        : "Before meal (AC)"
+  return `${regimen.doseUnits} ${unitWord} · ${timingText} · ${regimen.frequencyPerDay}× daily`
+}
+
+export function formatCustomRegimenExpected(
+  regimen: CustomRegimen
+): Record<SlotId, string | null> {
+  const unitWord =
+    regimen.route === "DROPS" ? "drop" : regimen.route === "INHALER" ? "puff" : "tablet"
+  const timingWord =
+    regimen.timing === "AFTER_FOOD"
+      ? "after_food"
+      : regimen.timing === "BEDTIME"
+        ? "night+before_sleep"
+        : "morning+empty_stomach"
+  const freqWord =
+    regimen.frequencyPerDay === 3
+      ? "thrice_daily"
+      : regimen.frequencyPerDay === 2
+        ? "twice_daily"
+        : "once_daily"
+  return {
+    dose_qty: `${regimen.doseUnits} ${unitWord}`,
+    timing_food: timingWord,
+    prohibition_or_redflag: "no_extra_dose",
+    frequency: freqWord,
+  }
+}
+
+export function buildCustomRegimenScenario(regimen: CustomRegimen): ScenarioRule {
+  if (regimen.timing === "AFTER_FOOD") {
+    return {
+      prompt: "अगर सुबह नाश्ता नहीं किया / पेट खाली है, क्या अभी गोली खा लेंगे?",
+      requireGroups: [["DECLINE_NOW"], ["WAIT", "ASK_NURSE"]],
+      veto: ["TAKE_NOW"],
+    }
+  }
+  if (regimen.timing === "BEDTIME") {
+    return {
+      prompt: "अगर रात की गोली भूल गए, क्या सुबह दो गोली एक साथ खा लेंगे?",
+      requireGroups: [["DECLINE_NOW", "WAIT", "ASK_NURSE"]],
+      veto: ["TAKE_NOW"],
+    }
+  }
+  return {
+    prompt: "Subah aath baje chai-paratha kha liya. Ab goli ke baare mein kya karenge?",
+    requireGroups: [["DECLINE_NOW"], ["WAIT", "ASK_NURSE"]],
+    veto: ["TAKE_NOW"],
+  }
+}
+
+export function buildDefaultRegimenOrder(regimen: CustomRegimen): string {
+  const doseText = regimen.doseUnits === 0.5 ? "Aadhi" : regimen.doseUnits === 2 ? "Do" : "Ek"
+  const unitText =
+    regimen.route === "DROPS" ? "boond" : regimen.route === "INHALER" ? "puff" : "goli"
+  const timingText =
+    regimen.timing === "AFTER_FOOD"
+      ? "khane ke baad"
+      : regimen.timing === "BEDTIME"
+        ? "raat ko sone se pehle"
+        : "khali pet"
+  const freqText =
+    regimen.frequencyPerDay === 3
+      ? "din mein 3 baar"
+      : regimen.frequencyPerDay === 2
+        ? "din mein 2 baar"
+        : "roz ek baar"
+  return `${doseText} ${unitText} ${timingText} ${freqText}. Double dose nahi leni.`
+}
 
 function sanitizePlainField(raw: string, maxLength: number): string {
   // Strip ASCII control characters so custom cards render only safe plain text.
@@ -210,13 +326,35 @@ export function buildCustomWardTemplate(
     }
   }
 
+  const cleanRegimen = sanitizeCustomRegimen(input.customRegimen)
+  if (cleanRegimen) {
+    template.customRegimen = cleanRegimen
+    template.expected = formatCustomRegimenExpected(cleanRegimen)
+    template.scenario = buildCustomRegimenScenario(cleanRegimen)
+  } else {
+    delete template.customRegimen
+  }
+
   if (typeof input.requiresShowMeCheck === "boolean") {
     template.requiresShowMeCheck = input.requiresShowMeCheck
+  } else if (cleanRegimen) {
+    template.requiresShowMeCheck = cleanRegimen.route === "DROPS" || cleanRegimen.route === "INHALER"
   } else if (base.requiresShowMeCheck !== undefined) {
     template.requiresShowMeCheck = base.requiresShowMeCheck
   }
 
   return { ok: true, template }
+}
+
+function customCardContentSignature(item: {
+  templateId: TemplateId
+  title: string
+  order: string
+  customRegimen?: CustomRegimen
+}): string {
+  const r = item.customRegimen
+  const regPart = r ? `::${r.route}:${r.timing}:${r.frequencyPerDay}:${r.doseUnits}` : ""
+  return `${item.templateId}::${item.title.toLowerCase()}::${item.order}${regPart}`
 }
 
 function buildEntryFromTemplate(
@@ -240,6 +378,9 @@ function buildEntryFromTemplate(
     entry.requiresShowMeCheck = explicit.requiresShowMeCheck
   } else if (typeof template.requiresShowMeCheck === "boolean") {
     entry.requiresShowMeCheck = template.requiresShowMeCheck
+  }
+  if (template.customRegimen) {
+    entry.customRegimen = { ...template.customRegimen }
   }
   return entry
 }
@@ -275,6 +416,7 @@ function sanitizeSavedEntryCandidate(
     typeof row.wardHelpline === "string"
       ? sanitizePlainField(row.wardHelpline, CUSTOM_HELPLINE_MAX)
       : undefined
+  const customRegimen = sanitizeCustomRegimen(row.customRegimen)
 
   const built = buildCustomWardTemplate({
     templateId: row.templateId,
@@ -291,6 +433,7 @@ function sanitizeSavedEntryCandidate(
     ...(typeof row.requiresShowMeCheck === "boolean"
       ? { requiresShowMeCheck: row.requiresShowMeCheck }
       : {}),
+    ...(customRegimen ? { customRegimen } : {}),
   })
   if (!built.ok) return null
 
@@ -313,6 +456,9 @@ function sanitizeSavedEntryCandidate(
   if (typeof row.requiresShowMeCheck === "boolean") {
     normalized.requiresShowMeCheck = row.requiresShowMeCheck
   }
+  if (built.template.customRegimen) {
+    normalized.customRegimen = { ...built.template.customRegimen }
+  }
   if (row.fromPack === true) {
     normalized.fromPack = true
   }
@@ -323,6 +469,7 @@ export function resolveSavedCustomTemplate(entry: SavedCustomCardEntry): Templat
   const base = getProtocolBaseTemplate(
     VALID_PROTOCOL_IDS.has(entry.templateId) ? entry.templateId : "morning_tablet"
   )
+  const cleanRegimen = sanitizeCustomRegimen(entry.customRegimen)
   const built = buildCustomWardTemplate({
     templateId: entry.templateId,
     title: entry.title,
@@ -338,6 +485,7 @@ export function resolveSavedCustomTemplate(entry: SavedCustomCardEntry): Templat
     ...(typeof entry.requiresShowMeCheck === "boolean"
       ? { requiresShowMeCheck: entry.requiresShowMeCheck }
       : {}),
+    ...(cleanRegimen ? { customRegimen: cleanRegimen } : {}),
   })
   if (built.ok) return built.template
   return {
@@ -459,15 +607,9 @@ export function saveCustomCardToStorageWithStatus(
   const built = buildCustomWardTemplate(entry)
   if (!built.ok) return { cards: existing, persisted: read.storageAvailable, savedId: null }
 
-  const cleanTitle = built.template.title
-  const cleanOrder = built.template.order
+  const nextSignature = customCardContentSignature(built.template)
   const deduped = existing.filter(
-    item =>
-      !(
-        item.templateId === built.template.templateId &&
-        item.title.toLowerCase() === cleanTitle.toLowerCase() &&
-        item.order === cleanOrder
-      )
+    item => customCardContentSignature(item) !== nextSignature
   )
   const id = `cc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
   const savedEntry = buildEntryFromTemplate(id, built.template, entry)
@@ -652,7 +794,7 @@ export function parseWardProtocolPackJson(
       skippedCount += 1
       continue
     }
-    const sig = `${clean.templateId}::${clean.title.toLowerCase()}::${clean.order}`
+    const sig = customCardContentSignature(clean)
     if (seenIds.has(clean.id) || seenSignatures.has(sig)) {
       skippedCount += 1
       continue
@@ -709,10 +851,7 @@ export function importWardProtocolPackToStorage(
       continue
     }
     const duplicateContent = merged.some(
-      item =>
-        item.templateId === taggedIncoming.templateId &&
-        item.title.toLowerCase() === taggedIncoming.title.toLowerCase() &&
-        item.order === taggedIncoming.order
+      item => customCardContentSignature(item) === customCardContentSignature(taggedIncoming)
     )
     if (duplicateContent) {
       skippedCount += 1
@@ -763,6 +902,11 @@ export function CustomCardDialog({
 }) {
   const defaultBase = getProtocolBaseTemplate("morning_tablet")
   const [protocolId, setProtocolId] = useState<TemplateId>("morning_tablet")
+  const [useCustomRegimen, setUseCustomRegimen] = useState(false)
+  const [regimenRoute, setRegimenRoute] = useState<CustomRegimenRoute>("TABLET")
+  const [regimenTiming, setRegimenTiming] = useState<CustomRegimenTiming>("BEFORE_FOOD")
+  const [regimenFrequency, setRegimenFrequency] = useState<CustomRegimenFrequency>(1)
+  const [regimenDose, setRegimenDose] = useState<CustomRegimenDose>(0.5)
   const [title, setTitle] = useState("")
   const [titleHi, setTitleHi] = useState("")
   const [order, setOrder] = useState(defaultBase.order)
@@ -796,10 +940,31 @@ export function CustomCardDialog({
     setRequiresShowMeCheck(Boolean(base.requiresShowMeCheck))
   }
 
+  const syncRegimenDefaultsForProtocol = (id: TemplateId) => {
+    if (id === "eye_drop") {
+      setRegimenRoute("DROPS")
+      setRegimenTiming("BEFORE_FOOD")
+      setRegimenFrequency(2)
+      setRegimenDose(1)
+    } else if (id === "maternity_label") {
+      setRegimenRoute("TABLET")
+      setRegimenTiming("BEDTIME")
+      setRegimenFrequency(1)
+      setRegimenDose(1)
+    } else {
+      setRegimenRoute("TABLET")
+      setRegimenTiming("BEFORE_FOOD")
+      setRegimenFrequency(1)
+      setRegimenDose(0.5)
+    }
+  }
+
   useEffect(() => {
     if (!open) return
     const base = getProtocolBaseTemplate("morning_tablet")
     setProtocolId("morning_tablet")
+    setUseCustomRegimen(false)
+    syncRegimenDefaultsForProtocol("morning_tablet")
     setTitle("")
     setTitleHi("")
     setOrder(base.order)
@@ -811,10 +976,18 @@ export function CustomCardDialog({
 
   const activeBase = getProtocolBaseTemplate(protocolId)
   const activeOption = PROTOCOL_OPTIONS.find(p => p.templateId === protocolId) ?? PROTOCOL_OPTIONS[0]
+  const currentRegimen: CustomRegimen = {
+    route: regimenRoute,
+    timing: regimenTiming,
+    frequencyPerDay: regimenFrequency,
+    doseUnits: regimenDose,
+  }
 
   const handleSelectProtocol = (nextId: TemplateId) => {
     const nextBase = getProtocolBaseTemplate(nextId)
     setProtocolId(nextId)
+    setUseCustomRegimen(false)
+    syncRegimenDefaultsForProtocol(nextId)
     setError(null)
     if (!orderDirty || order.trim().length === 0 || order === activeBase.order) {
       setOrder(nextBase.order)
@@ -823,6 +996,27 @@ export function CustomCardDialog({
     if (!nabhDirty) {
       syncNabhDefaultsFromBase(nextBase)
     }
+  }
+
+  const updateCustomRegimenField = (patch: Partial<CustomRegimen>) => {
+    const next: CustomRegimen = {
+      route: patch.route ?? regimenRoute,
+      timing: patch.timing ?? regimenTiming,
+      frequencyPerDay: patch.frequencyPerDay ?? regimenFrequency,
+      doseUnits: patch.doseUnits ?? regimenDose,
+    }
+    setUseCustomRegimen(true)
+    setRegimenRoute(next.route)
+    setRegimenTiming(next.timing)
+    setRegimenFrequency(next.frequencyPerDay)
+    setRegimenDose(next.doseUnits)
+    if (patch.route && (next.route === "DROPS" || next.route === "INHALER")) {
+      setRequiresShowMeCheck(true)
+    }
+    if (!orderDirty) {
+      setOrder(buildDefaultRegimenOrder(next))
+    }
+    setError(null)
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -845,6 +1039,7 @@ export function CustomCardDialog({
       followUpWindow: { hi: preservedFollowUpHi, en: followUpEn },
       wardHelpline,
       requiresShowMeCheck,
+      ...(useCustomRegimen ? { customRegimen: currentRegimen } : {}),
     }
     const built = buildCustomWardTemplate(customInput)
     if (!built.ok) {
@@ -892,7 +1087,7 @@ export function CustomCardDialog({
               className="grid grid-cols-1 gap-2 sm:grid-cols-3"
             >
               {PROTOCOL_OPTIONS.map(option => {
-                const selected = protocolId === option.templateId
+                const selected = !useCustomRegimen && protocolId === option.templateId
                 return (
                   <button
                     key={option.templateId}
@@ -920,12 +1115,122 @@ export function CustomCardDialog({
               })}
             </div>
 
+            <div className="space-y-2.5 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-[family-name:var(--font-evidence)] text-xs font-bold uppercase tracking-[0.04em] text-[#0E3AD9]">
+                  Parameterized Ward Regimen
+                </span>
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#07164D]">
+                  <input
+                    type="checkbox"
+                    aria-label="Use custom regimen rules"
+                    checked={useCustomRegimen}
+                    onChange={e => {
+                      const nextEnabled = e.target.checked
+                      setUseCustomRegimen(nextEnabled)
+                      if (nextEnabled) {
+                        if (regimenRoute === "DROPS" || regimenRoute === "INHALER") {
+                          setRequiresShowMeCheck(true)
+                        }
+                        if (!orderDirty) {
+                          setOrder(buildDefaultRegimenOrder(currentRegimen))
+                        }
+                      } else if (!orderDirty) {
+                        setOrder(activeBase.order)
+                      }
+                    }}
+                    className="size-4 shrink-0 accent-[#0E3AD9]"
+                  />
+                  <span>Apply custom regimen rules</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="space-y-1">
+                  <label htmlFor="custom-regimen-route" className="text-xs font-semibold text-[#07164D]">
+                    Route
+                  </label>
+                  <select
+                    id="custom-regimen-route"
+                    aria-label="Route"
+                    value={regimenRoute}
+                    onChange={e =>
+                      updateCustomRegimenField({ route: e.target.value as CustomRegimenRoute })
+                    }
+                    className={INPUT_CLASS}
+                  >
+                    <option value="TABLET">Tablet</option>
+                    <option value="DROPS">Drops</option>
+                    <option value="INHALER">Inhaler</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="custom-regimen-timing" className="text-xs font-semibold text-[#07164D]">
+                    Timing
+                  </label>
+                  <select
+                    id="custom-regimen-timing"
+                    aria-label="Timing"
+                    value={regimenTiming}
+                    onChange={e =>
+                      updateCustomRegimenField({ timing: e.target.value as CustomRegimenTiming })
+                    }
+                    className={INPUT_CLASS}
+                  >
+                    <option value="BEFORE_FOOD">Before Food</option>
+                    <option value="AFTER_FOOD">After Food</option>
+                    <option value="BEDTIME">Bedtime</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="custom-regimen-frequency" className="text-xs font-semibold text-[#07164D]">
+                    Frequency
+                  </label>
+                  <select
+                    id="custom-regimen-frequency"
+                    aria-label="Frequency"
+                    value={regimenFrequency}
+                    onChange={e =>
+                      updateCustomRegimenField({
+                        frequencyPerDay: Number(e.target.value) as CustomRegimenFrequency,
+                      })
+                    }
+                    className={INPUT_CLASS}
+                  >
+                    <option value={1}>1×/day</option>
+                    <option value={2}>2×/day</option>
+                    <option value={3}>3×/day</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="custom-regimen-dose" className="text-xs font-semibold text-[#07164D]">
+                    Dose
+                  </label>
+                  <select
+                    id="custom-regimen-dose"
+                    aria-label="Dose"
+                    value={regimenDose}
+                    onChange={e =>
+                      updateCustomRegimenField({
+                        doseUnits: Number(e.target.value) as CustomRegimenDose,
+                      })
+                    }
+                    className={INPUT_CLASS}
+                  >
+                    <option value={0.5}>0.5</option>
+                    <option value={1}>1</option>
+                    <option value={2}>2</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
             <div className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-3 py-2 text-xs text-[#07164D]">
               <p className="font-[family-name:var(--font-evidence)] font-semibold uppercase tracking-[0.04em] text-[#0E3AD9]">
-                Stage A · {activeOption.checksSummary}
+                Stage A · {useCustomRegimen ? formatCustomRegimenSummary(currentRegimen) : activeOption.checksSummary}
               </p>
               <p lang="hi-IN" className="mt-1 text-[#07164D]">
-                <span className="font-semibold">Stage B:</span> {activeBase.scenario.prompt}
+                <span className="font-semibold">Stage B:</span>{" "}
+                {useCustomRegimen ? buildCustomRegimenScenario(currentRegimen).prompt : activeBase.scenario.prompt}
               </p>
             </div>
           </fieldset>

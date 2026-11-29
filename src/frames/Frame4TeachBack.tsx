@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ArrowRight, LifeBuoy, Mic, Square, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MAX_REPAIR_CYCLES, type RehearsalState } from "../domain/machine"
@@ -19,6 +19,7 @@ export function Frame4TeachBack({
   onStartListening,
   onPauseListening,
   onFinishSpeech,
+  onSubmitManualTranscript,
   onRunSample,
   onSkipSampleAudio,
   onAdvanceToB,
@@ -39,6 +40,7 @@ export function Frame4TeachBack({
   onStartListening: (append: boolean) => void
   onPauseListening: () => void
   onFinishSpeech: () => void
+  onSubmitManualTranscript?: (raw: string) => void
   onRunSample: () => void
   onSkipSampleAudio: () => void
   onAdvanceToB: () => void
@@ -50,6 +52,7 @@ export function Frame4TeachBack({
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const [fallbackDraft, setFallbackDraft] = useState("")
   useReportShellFrame("F4")
   const template = state.template!
   const lastTurn = [...state.turns].reverse().find(t => t.input.stage === "A") ?? null
@@ -62,6 +65,19 @@ export function Frame4TeachBack({
 
   const combinedLiveFinals = [state.pausedSegments.join(" "), liveFinals].filter(Boolean).join(" ").trim()
   const hasAnyLiveInput = combinedLiveFinals.length > 0 || state.voiceState === "a_listening"
+
+  useEffect(() => {
+    if (state.captureError) {
+      setFallbackDraft(prev => {
+        if (combinedLiveFinals.length > 0 && (!prev.trim() || combinedLiveFinals.startsWith(prev.trim()))) {
+          return combinedLiveFinals
+        }
+        return prev || combinedLiveFinals
+      })
+    } else if (state.pausedSegments.length === 0 && !liveFinals) {
+      setFallbackDraft("")
+    }
+  }, [state.captureError, combinedLiveFinals, state.pausedSegments.length, liveFinals])
 
   const outcomeBanner =
     lastTurn && state.voiceState === "a_review"
@@ -198,11 +214,41 @@ export function Frame4TeachBack({
                       className="space-y-4 rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#DC2626] bg-[#FFFFFF] p-5 text-[#07164D]"
                     >
                       <p className="font-bold">{state.captureError}</p>
+                      {onSubmitManualTranscript && (
+                        <div className="space-y-2.5">
+                          <label
+                            htmlFor="f4-fallback-transcript"
+                            className="block text-sm font-semibold text-[#07164D]"
+                          >
+                            Live mic unavailable — dictate here with Wispr Flow or type
+                          </label>
+                          <textarea
+                            id="f4-fallback-transcript"
+                            aria-label="Fallback spoken transcript (Wispr Flow or manual)"
+                            lang="hi-IN"
+                            rows={2}
+                            maxLength={2000}
+                            value={fallbackDraft}
+                            onChange={e => setFallbackDraft(e.target.value)}
+                            className="min-h-20 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-base text-[#07164D] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+                          />
+                        </div>
+                      )}
                       <div className="flex flex-wrap gap-3">
+                        {onSubmitManualTranscript && (
+                          <Button
+                            type="button"
+                            disabled={!fallbackDraft.trim()}
+                            onClick={() => onSubmitManualTranscript(fallbackDraft)}
+                            className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                          >
+                            Submit transcript
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           onClick={() => onStartListening(false)}
-                          className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                          className="min-h-12 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
                         >
                           Try again
                         </Button>

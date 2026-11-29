@@ -27,12 +27,20 @@ const DOSE_SUMMARY_LABELS: Record<string, string> = {
   "0.5 tablet": "Half tablet",
   "1 drop": "1 drop",
   "1 tablet": "1 tablet",
+  "2 tablet": "2 tablet",
+  "0.5 drop": "0.5 drop",
+  "2 drop": "2 drop",
+  "0.5 puff": "0.5 puff",
+  "1 puff": "1 puff",
+  "2 puff": "2 puff",
 }
 
 const TIMING_SUMMARY_LABELS: Record<string, string> = {
   "morning+empty_stomach": "Morning, empty stomach",
   "morning+evening": "Morning and evening",
   "night+after_food": "Night, after food",
+  after_food: "After meal (PC)",
+  "night+before_sleep": "At bedtime (HS)",
 }
 
 const PRECAUTION_SUMMARY_LABELS: Record<string, string> = {
@@ -364,7 +372,9 @@ export function Frame2Console({
                       <div className="flex items-center justify-between gap-2 py-1">
                         <dt className="font-semibold text-[#07164D]/85">Dose</dt>
                         <dd className="text-right font-semibold text-[#07164D]">
-                          {humanizeSummary(DOSE_SUMMARY_LABELS, customTemplate.expected.dose_qty)}
+                          {customTemplate.customRegimen
+                            ? `${humanizeSummary(DOSE_SUMMARY_LABELS, customTemplate.expected.dose_qty)} · ${customTemplate.customRegimen.frequencyPerDay}× daily`
+                            : humanizeSummary(DOSE_SUMMARY_LABELS, customTemplate.expected.dose_qty)}
                         </dd>
                       </div>
                       <div className="flex items-center justify-between gap-2 py-1">

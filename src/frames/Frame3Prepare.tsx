@@ -4,11 +4,27 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { cn } from "@/lib/utils"
 import type { Locale, SpeakerTag, Template } from "../domain/contracts"
 import type { RehearsalState } from "../domain/machine"
+import { formatCustomRegimenSummary } from "./CustomCardDialog"
 import { ClinicalStepper } from "./ClinicalStepper"
 import { NurseMotionButton } from "./NurseMotionPrimitives"
 import { useReportShellFrame } from "./ShellContinuity"
 
 function getStageAChecklistRows(template: Template): Array<{ label: string; summary: string }> {
+  if (template.customRegimen) {
+    const r = template.customRegimen
+    const unitLabel = r.route === "DROPS" ? "drop" : r.route === "INHALER" ? "puff" : "tablet"
+    const timingLabel =
+      r.timing === "AFTER_FOOD"
+        ? "After meal (PC)"
+        : r.timing === "BEDTIME"
+          ? "At bedtime (HS)"
+          : "Before meal (AC) / empty stomach"
+    return [
+      { label: "Regimen", summary: formatCustomRegimenSummary(r) },
+      { label: "Dose & Frequency", summary: `${r.doseUnits} ${unitLabel} · ${r.frequencyPerDay}× daily` },
+      { label: "Timing & Precaution", summary: `${timingLabel} · No extra or double dose` },
+    ]
+  }
   if (template.templateId === "morning_tablet") {
     return [
       { label: "Dose", summary: "Half a sample tablet (0.5 tablet)" },

@@ -355,6 +355,8 @@ function foldIndicOrthography(value: string): string {
       out += "."
     } else if (code === 0x2019 || code === 0x2018) {
       out += "'"
+    } else if (code === 0x201c || code === 0x201d) {
+      out += '"'
     } else if (code === 0x093c) {
       // Fold combining Devanagari nukta (\u0958-\u095F already decompose to base + \u093C under NFC).
       continue
@@ -385,6 +387,8 @@ interface Token {
   end: number
   index: number
 }
+
+export const MAX_PARSER_INPUT_CHARS = 2000
 
 const TOKEN_RE =
   /[\p{Nd}]+(?:[./][\p{Nd}]+)+|[\p{L}\p{M}\p{N}\u200c\u200d]+(?:['’][\p{L}\p{M}\p{N}\u200c\u200d]+)*/gu
@@ -2390,6 +2394,1466 @@ function evaluateStageB(
   }
 }
 
+const CUSTOM_COURTESY_TOKENS = new Set([
+  "haan", "han", "ji", "जी", "हाँ", "हां", "yes",
+  "samajh", "समझ", "gaye", "gayi", "gaya", "गए", "गई", "गया", "गयी",
+  "theek", "thik", "ठीक", "okay", "ok", "got", "it",
+])
+
+const CUSTOM_NEUTRAL_MEDICINE_WORDS = new Set([
+  "dawai", "dawa", "dava", "davai", "medicine", "दवा", "दवाई",
+])
+
+const CUSTOM_TIME_MORNING = new Set(["subah", "sabere", "savere", "सुबह", "सवेरे", "morning"])
+const CUSTOM_TIME_AFTERNOON = new Set(["dopahar", "dupehar", "दोपहर", "afternoon"])
+const CUSTOM_TIME_EVENING = new Set(["shaam", "शाम", "evening"])
+const CUSTOM_TIME_NIGHT = new Set(["raat", "रात", "night"])
+
+const CUSTOM_NEGATORS = new Set([
+  "nahi", "na", "नहीं", "नही", "ना", "न", "no", "not", "mat", "मत",
+  "don't", "dont", "never", "bina", "बिना", "bagair", "बगैर", "without",
+  "mana", "मना", "forbidden", "avoid",
+])
+
+const CUSTOM_CONJ_OR = new Set(["ya", "athva", "अथवा", "or"])
+const CUSTOM_CONJ_AND = new Set(["aur", "evam", "एवं", "और", "and"])
+const CUSTOM_CONJ_BUT = new Set(["lekin", "लेकिन", "par", "magar", "मगर", "but"])
+
+const CUSTOM_DOSE_VALUE_TOKENS: Record<string, number> = {
+  "0.5": 0.5,
+  aadhi: 0.5,
+  aadha: 0.5,
+  adha: 0.5,
+  "आधी": 0.5,
+  "आधा": 0.5,
+  half: 0.5,
+  "1/2": 0.5,
+  "1": 1,
+  ek: 1,
+  "एक": 1,
+  one: 1,
+  poori: 1,
+  puri: 1,
+  poora: 1,
+  "पूरी": 1,
+  "पूरा": 1,
+  whole: 1,
+  single: 1,
+  "2": 2,
+  do: 2,
+  "दो": 2,
+  two: 2,
+  "3": 3,
+  teen: 3,
+  "तीन": 3,
+  three: 3,
+  "0.25": -1,
+  chauthai: -1,
+  paav: -1,
+  "चौथाई": -1,
+  "पाव": -1,
+}
+
+const CUSTOM_ROUTE_UNIT_TOKENS: Record<string, "TABLET" | "DROPS" | "INHALER"> = {
+  goli: "TABLET",
+  goliyaan: "TABLET",
+  goliyan: "TABLET",
+  "गोली": "TABLET",
+  "गोलियाँ": "TABLET",
+  "गोलियां": "TABLET",
+  tablet: "TABLET",
+  tablets: "TABLET",
+  tab: "TABLET",
+  tabs: "TABLET",
+  capsule: "TABLET",
+  capsules: "TABLET",
+  "कैप्सूल": "TABLET",
+  boond: "DROPS",
+  bund: "DROPS",
+  boondein: "DROPS",
+  "बूंद": "DROPS",
+  "बूंदें": "DROPS",
+  drop: "DROPS",
+  drops: "DROPS",
+  tappe: "DROPS",
+  "टप्पे": "DROPS",
+  puff: "INHALER",
+  puffs: "INHALER",
+  "पफ": "INHALER",
+  inhaler: "INHALER",
+  "इनहेलर": "INHALER",
+  pump: "INHALER",
+  "पंप": "INHALER",
+  kash: "INHALER",
+  "कश": "INHALER",
+  bhaap: "INHALER",
+  "भाप": "INHALER",
+}
+
+const CUSTOM_BEFORE_FOOD_TUPLES: readonly (readonly string[])[] = [
+  ["khane", "se", "pehle"],
+  ["khaane", "se", "pehle"],
+  ["खाने", "से", "पहले"],
+  ["bhojan", "se", "pehle"],
+  ["भोजन", "से", "पहले"],
+  ["nashte", "se", "pehle"],
+  ["nashta", "se", "pehle"],
+  ["नाश्ते", "से", "पहले"],
+  ["breakfast", "se", "pehle"],
+  ["khali", "pet"],
+  ["khaali", "pet"],
+  ["खाली", "पेट"],
+  ["bhookhe", "pet"],
+  ["भूखे", "पेट"],
+  ["nihar", "munh"],
+  ["nihaar", "muh"],
+  ["निहार", "मुंह"],
+  ["निहार", "मुँह"],
+  ["bina", "khaye"],
+  ["bina", "khaaye"],
+  ["बिना", "खाए"],
+  ["empty", "stomach"],
+  ["before", "breakfast"],
+  ["before", "meals"],
+  ["before", "meal"],
+  ["before", "food"],
+]
+
+const CUSTOM_AFTER_FOOD_TUPLES: readonly (readonly string[])[] = [
+  ["khana", "khane", "ke", "baad"],
+  ["खाना", "खाने", "के", "बाद"],
+  ["nashta", "karne", "ke", "baad"],
+  ["नाश्ता", "करने", "के", "बाद"],
+  ["khane", "ke", "baad"],
+  ["khaane", "ke", "baad"],
+  ["खाने", "के", "बाद"],
+  ["bhojan", "ke", "baad"],
+  ["भोजन", "के", "बाद"],
+  ["nashte", "ke", "baad"],
+  ["nashta", "ke", "baad"],
+  ["नाश्ते", "के", "बाद"],
+  ["khana", "khake"],
+  ["khana", "khakar"],
+  ["खाना", "खाके"],
+  ["खाना", "खाकर"],
+  ["nashta", "karke"],
+  ["नाश्ता", "करके"],
+  ["after", "breakfast"],
+  ["after", "meals"],
+  ["after", "meal"],
+  ["after", "food"],
+  ["khake"],
+  ["khakar"],
+  ["खाके"],
+  ["खाकर"],
+]
+
+const CUSTOM_BEDTIME_TUPLES: readonly (readonly string[])[] = [
+  ["sone", "se", "pehle"],
+  ["सोने", "से", "पहले"],
+  ["sone", "ke", "samay"],
+  ["सोने", "के", "समय"],
+  ["sote", "samay"],
+  ["सोते", "समय"],
+  ["raat", "ko"],
+  ["रात", "को"],
+  ["raat", "mein"],
+  ["raat", "me"],
+  ["रात", "में"],
+  ["before", "sleep"],
+  ["before", "bed"],
+  ["at", "night"],
+  ["bedtime"],
+]
+
+const CUSTOM_TAKE_VERBS = new Set([
+  "lena", "leni", "leta", "leti", "lete", "लेना", "लेनी", "लेते",
+  "lunga", "लूंगा", "khaunga", "खाऊंगा", "kha", "खा", "lo", "लो", "take",
+  "dalunga", "डालूंगा", "daalo", "डालो", "karunga", "करूंगा",
+])
+
+const CUSTOM_WAIT_VERBS = new Set([
+  "rukna", "rukunga", "रुकूंगा", "intezar", "इंतजार", "wait",
+])
+
+const CUSTOM_HOLD_VERBS = new Set([
+  "rokna", "rokunga", "रोकूंगा", "rok", "रोक", "hold", "skip",
+  "chhod", "छोड़",
+])
+
+const CUSTOM_NOW_WORDS = new Set(["abhi", "अभी", "now"])
+const CUSTOM_LATER_WORDS = new Set(["baad", "बाद", "later", "kal", "कल", "agali", "next"])
+
+const CUSTOM_CLINICIAN_NOUNS = new Set([
+  "nurse", "नर्स", "sister", "सिस्टर", "didi", "दीदी", "doctor", "डॉक्टर", "डाक्टर", "ward", "वार्ड",
+])
+
+const CUSTOM_CLINICIAN_VERBS = new Set([
+  "poochna", "poochhna", "poochunga", "पूछना", "पूछूंगा", "ask",
+  "pakka", "पक्का", "confirm", "bataunga", "बताऊंगा", "dikhaunga", "दिखाऊंगा",
+  "call", "phone", "फोन", "फ़ोन",
+])
+
+const CUSTOM_CHHOD_COMPOUND_SECOND = new Set(["dunga", "doonga", "दूँगा", "दूंगा", "dega", "देंगे"])
+
+function matchTupleAt(
+  tokens: Token[],
+  separators: string[],
+  startIdx: number,
+  endBound: number,
+  tuples: readonly (readonly string[])[]
+): number {
+  for (const tuple of tuples) {
+    if (startIdx + tuple.length - 1 > endBound) continue
+    let ok = true
+    for (let k = 0; k < tuple.length; k++) {
+      const normTok = tokens[startIdx + k].norm === "khaane" ? "khane" : tokens[startIdx + k].norm
+      const targetNorm = tuple[k]
+      if (normTok !== targetNorm) {
+        ok = false
+        break
+      }
+      if (k > 0 && !isPhraseGlueSeparator(separators[startIdx + k])) {
+        ok = false
+        break
+      }
+    }
+    if (ok) return tuple.length
+  }
+  return 0
+}
+
+function splitCustomClauses(
+  tokens: Token[],
+  separators: string[]
+): Array<{
+  tokStart: number
+  tokEnd: number
+  sentenceIndex: number
+  linkBefore: "START" | "COMMA" | "BUT" | "OR" | "AND"
+  hasQuestion: boolean
+  hasQuoteOrReport: boolean
+  hasHedge: boolean
+  hasThirdParty: boolean
+}> {
+  const out: Array<{
+    tokStart: number
+    tokEnd: number
+    sentenceIndex: number
+    linkBefore: "START" | "COMMA" | "BUT" | "OR" | "AND"
+    hasQuestion: boolean
+    hasQuoteOrReport: boolean
+    hasHedge: boolean
+    hasThirdParty: boolean
+  }> = []
+  if (tokens.length === 0) return out
+
+  let curStart = 0
+  let curSentence = 0
+  let curLinkBefore: "START" | "COMMA" | "BUT" | "OR" | "AND" = "START"
+
+  const pushSeg = (
+    endTok: number,
+    nextLink: "START" | "COMMA" | "BUT" | "OR" | "AND",
+    nextSentence: number
+  ) => {
+    if (endTok >= curStart) {
+      out.push({
+        tokStart: curStart,
+        tokEnd: endTok,
+        sentenceIndex: curSentence,
+        linkBefore: curLinkBefore,
+        hasQuestion: false,
+        hasQuoteOrReport: false,
+        hasHedge: false,
+        hasThirdParty: false,
+      })
+    }
+    curLinkBefore = nextLink
+    curSentence = nextSentence
+  }
+
+  let t = 0
+  while (t < tokens.length) {
+    if (t > curStart) {
+      const sep = separators[t]
+      if (hasSentencePunctuation(sep)) {
+        pushSeg(t - 1, "START", curSentence + 1)
+        curStart = t
+        continue
+      }
+      if (hasClauseComma(sep)) {
+        pushSeg(t - 1, "COMMA", curSentence)
+        curStart = t
+        continue
+      }
+    }
+    const norm = tokens[t].norm
+    if (norm === "par" && t > 0 && LOCATIVE_BEFORE_PAR.has(tokens[t - 1].norm)) {
+      t += 1
+      continue
+    }
+    if (CUSTOM_CONJ_OR.has(norm) || CUSTOM_CONJ_AND.has(norm) || CUSTOM_CONJ_BUT.has(norm)) {
+      const nextLink: "OR" | "AND" | "BUT" = CUSTOM_CONJ_OR.has(norm)
+        ? "OR"
+        : CUSTOM_CONJ_BUT.has(norm)
+          ? "BUT"
+          : "AND"
+      if (t > curStart) {
+        pushSeg(t - 1, nextLink, curSentence)
+      } else {
+        curLinkBefore = nextLink
+      }
+      curStart = t + 1
+      t = curStart
+      continue
+    }
+    t += 1
+  }
+  if (curStart <= tokens.length - 1) {
+    pushSeg(tokens.length - 1, "START", curSentence)
+  }
+
+  // Split unpunctuated action/refusal + clinician escalation so negation does not cross into ASK_NURSE
+  for (let i = 0; i < out.length; i++) {
+    const cl = out[i]
+    let splitAt = -1
+    for (let k = cl.tokStart + 1; k <= cl.tokEnd; k++) {
+      if (!CUSTOM_CLINICIAN_NOUNS.has(tokens[k].norm)) continue
+      const startCand =
+        tokens[k].norm === "nurse" && k > cl.tokStart && tokens[k - 1].norm === "ward"
+          ? k - 1
+          : k
+      if (startCand <= cl.tokStart) continue
+      let hasClinVerbAfter = false
+      for (let v = k + 1; v <= cl.tokEnd; v++) {
+        if (CUSTOM_CLINICIAN_VERBS.has(tokens[v].norm) || CLINICIAN_ESCALATION_TELL_VERBS.has(tokens[v].norm)) {
+          hasClinVerbAfter = true
+          break
+        }
+      }
+      if (hasClinVerbAfter) {
+        splitAt = startCand
+        break
+      }
+    }
+    if (splitAt > cl.tokStart) {
+      const left = { ...cl, tokEnd: splitAt - 1 }
+      const right = { ...cl, tokStart: splitAt, linkBefore: "AND" as const }
+      out.splice(i, 1, left, right)
+      i += 1
+    }
+  }
+
+  // Propagate sentence question/quote and clause hedges/third-party flags
+  const sentQuestion = new Map<number, boolean>()
+  const sentQuote = new Map<number, boolean>()
+  for (let i = 0; i < tokens.length; i++) {
+    const cl = out.find(c => i >= c.tokStart && i <= c.tokEnd)
+    const sIdx = cl ? cl.sentenceIndex : 0
+    if (separators[i].includes("?") || QUESTION_WORDS.has(tokens[i].norm)) {
+      sentQuestion.set(sIdx, true)
+    }
+    if (hasQuoteMark(separators[i]) || REPORTING_VERBS.has(tokens[i].norm)) {
+      sentQuote.set(sIdx, true)
+    }
+  }
+  for (const cl of out) {
+    const trailSep = separators[cl.tokEnd + 1] ?? ""
+    if (trailSep.includes("?")) sentQuestion.set(cl.sentenceIndex, true)
+    if (hasQuoteMark(trailSep)) sentQuote.set(cl.sentenceIndex, true)
+    cl.hasQuestion = sentQuestion.get(cl.sentenceIndex) === true
+    cl.hasQuoteOrReport = sentQuote.get(cl.sentenceIndex) === true
+    for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+      const norm = tokens[k].norm
+      if (HEDGE_WORDS.has(norm) || norm === "andaza" || norm === "अंदाजा" || norm === "guess") {
+        cl.hasHedge = true
+      }
+      if (THIRD_PARTY_AGENTS.has(norm)) {
+        cl.hasThirdParty = true
+      }
+      if (ERGATIVE_MARKERS.has(norm) && k > cl.tokStart) {
+        const prev = tokens[k - 1].norm
+        const prev2 = k - 1 > cl.tokStart ? tokens[k - 2].norm : ""
+        if (
+          CUSTOM_CLINICIAN_NOUNS.has(prev) ||
+          (CLINICIAN_HONORIFICS.has(prev) && CUSTOM_CLINICIAN_NOUNS.has(prev2))
+        ) {
+          cl.hasThirdParty = true
+        }
+      }
+    }
+  }
+
+  return out
+}
+
+function getNegatorProximity(
+  tokens: Token[],
+  clStart: number,
+  clEnd: number,
+  spanStart: number,
+  spanEnd: number
+): { negated: boolean; doubleNegated: boolean; negIdx: number | null } {
+  const hits: number[] = []
+  for (let k = clStart; k <= clEnd; k++) {
+    if (!CUSTOM_NEGATORS.has(tokens[k].norm)) continue
+    const dist = k < spanStart ? spanStart - k : k > spanEnd ? k - spanEnd : 0
+    if (dist <= 3) hits.push(k)
+  }
+  if (hits.length >= 2) {
+    return { negated: false, doubleNegated: true, negIdx: hits[0] }
+  }
+  if (hits.length === 1) {
+    return { negated: true, doubleNegated: false, negIdx: hits[0] }
+  }
+  return { negated: false, doubleNegated: false, negIdx: null }
+}
+
+/**
+ * Pure deterministic evaluator for custom ward cards with parameterized `customRegimen` rules.
+ * Runs Stage A (politeness, simultaneous overdose, dose/route, timing_food, daily frequency)
+ * and aligned Stage B scenario safety checks without touching built-in protocol behavior.
+ */
+export function evaluateCustomRegimenTeachBack(
+  template: Template,
+  normalizedText: string,
+  stage: Stage,
+  rawForSpans?: string
+): ParseResult {
+  const regimen = template.customRegimen
+  if (!regimen) {
+    return {
+      outcome: "AMBER",
+      reason: "SLOT_GAP",
+      coreScore: 0,
+      politeness: "NONE",
+      slots: emptySlots("MISSING"),
+      scenario: stage === "A" ? "NA" : "REPAIR",
+      actions: [],
+      evidence: [],
+    }
+  }
+
+  const trimmedNorm = normalizedText.trim()
+  if (!trimmedNorm) {
+    return {
+      outcome: "UNCLEAR",
+      reason: "NO_SIGNAL",
+      coreScore: null,
+      politeness: "NONE",
+      slots: emptySlots("NA"),
+      scenario: stage === "A" ? "NA" : "UNCLEAR",
+      actions: [],
+      evidence: [],
+    }
+  }
+
+  const spanSource = rawForSpans ?? normalizedText
+  const { tokens, separators } = tokenize(spanSource)
+  if (tokens.length === 0) {
+    return {
+      outcome: "UNCLEAR",
+      reason: "NO_SIGNAL",
+      coreScore: null,
+      politeness: "NONE",
+      slots: emptySlots("NA"),
+      scenario: stage === "A" ? "NA" : "UNCLEAR",
+      actions: [],
+      evidence: [],
+    }
+  }
+
+  const clauses = splitCustomClauses(tokens, separators)
+  const allEvidence: Evidence[] = []
+
+  // Check politeness-only trap vs courtesy+content
+  let hasAffirmativeCourtesy = false
+  let hasNonCourtesyMaterial = false
+  for (const cl of clauses) {
+    if (cl.hasQuestion || cl.hasQuoteOrReport || cl.hasHedge || cl.hasThirdParty) {
+      hasNonCourtesyMaterial = true
+    }
+    for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+      const norm = tokens[k].norm
+      if (CUSTOM_COURTESY_TOKENS.has(norm)) {
+        hasAffirmativeCourtesy = true
+      } else if (
+        HARMLESS_WORDS.has(norm) ||
+        CUSTOM_CONJ_AND.has(norm) ||
+        CUSTOM_CONJ_BUT.has(norm) ||
+        CUSTOM_CONJ_OR.has(norm) ||
+        norm === "beta" ||
+        norm === "beti" ||
+        norm === "बेटा" ||
+        norm === "बेटी" ||
+        norm === "ji" ||
+        norm === "जी"
+      ) {
+        continue
+      } else {
+        hasNonCourtesyMaterial = true
+      }
+    }
+  }
+  const politeness: Politeness = !hasAffirmativeCourtesy
+    ? "NONE"
+    : hasNonCourtesyMaterial
+      ? "WITH_CONTENT"
+      : "ONLY"
+
+  if (politeness === "ONLY") {
+    const courtesySpan: Span = [tokens[0].start, tokens[tokens.length - 1].end]
+    allEvidence.push(makeEvidence(courtesySpan, "understood", "AFFIRMED"))
+    if (stage === "A") {
+      return {
+        outcome: "RED",
+        reason: "POLITENESS_ONLY",
+        coreScore: 0,
+        politeness: "ONLY",
+        slots: emptySlots("MISSING"),
+        scenario: "NA",
+        actions: [],
+        evidence: dedupeAndSortEvidence(allEvidence),
+      }
+    }
+    return {
+      outcome: "AMBER",
+      reason: "SCENARIO_GAP",
+      coreScore: null,
+      politeness: "ONLY",
+      slots: emptySlots("NA"),
+      scenario: "REPAIR",
+      actions: [],
+      evidence: dedupeAndSortEvidence(allEvidence),
+    }
+  }
+
+  let hasAmbiguity = false
+  const hasOrBetweenClauses = clauses.some((cl, idx) => idx > 0 && cl.linkBefore === "OR")
+  if (hasOrBetweenClauses) {
+    hasAmbiguity = true
+  }
+  for (const cl of clauses) {
+    if (cl.hasQuestion || cl.hasQuoteOrReport || cl.hasHedge || cl.hasThirdParty) {
+      hasAmbiguity = true
+      allEvidence.push(makeEvidence([tokens[cl.tokStart].start, tokens[cl.tokEnd].end], "unresolved", "AMBIGUOUS"))
+    }
+  }
+
+  // 1. Scan simultaneous overdose phrases first (across clauses) so "ek" / "do" inside them do not leak into dose/freq
+  const consumedOverdoseToks = new Set<number>()
+  let affirmedOverdose = false
+  let negatedOverdose = false
+  const overdoseEvidence: Evidence[] = []
+
+  const CUSTOM_OVERDOSE_TUPLES: readonly (readonly string[])[] = [
+    ["dono", "ek", "saath"],
+    ["दोनों", "एक", "साथ"],
+    ["do", "ek", "saath"],
+    ["दो", "एक", "साथ"],
+    ["ek", "hi", "baar", "mein"],
+    ["ek", "hi", "baar", "me"],
+    ["एक", "ही", "बार", "में"],
+    ["double", "dose"],
+    ["डबल", "डोज़"],
+    ["डबल", "डोज"],
+    ["extra", "dose"],
+    ["ek", "saath"],
+    ["एक", "साथ"],
+    ["at", "once"],
+    ["together"],
+    ["double"],
+    ["डबल"],
+    ["dugni"],
+    ["दुगनी"],
+  ]
+
+  for (const cl of clauses) {
+    for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+      if (consumedOverdoseToks.has(k)) continue
+      const len = matchTupleAt(tokens, separators, k, cl.tokEnd, CUSTOM_OVERDOSE_TUPLES)
+      if (len <= 0) continue
+      const endTok = k + len - 1
+      for (let m = k; m <= endTok; m++) consumedOverdoseToks.add(m)
+      const span: Span = [tokens[k].start, tokens[endTok].end]
+
+      // Check negator directly adjacent to overdose phrase OR negator governing a predicate in the clause
+      let prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, endTok)
+      if (!prox.negated && !prox.doubleNegated) {
+        const predTok = (() => {
+          for (let p = endTok + 1; p <= cl.tokEnd; p++) {
+            if (CUSTOM_TAKE_VERBS.has(tokens[p].norm) || tokens[p].norm === "karunga" || tokens[p].norm === "करूंगा") {
+              return p
+            }
+          }
+          return -1
+        })()
+        if (predTok !== -1) {
+          prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, predTok, predTok)
+        }
+      }
+
+      if (prox.doubleNegated) {
+        hasAmbiguity = true
+        overdoseEvidence.push(makeEvidence(span, "extra_dose", "AMBIGUOUS"))
+        allEvidence.push(makeEvidence(span, "extra_dose", "AMBIGUOUS"))
+      } else if (prox.negated) {
+        negatedOverdose = true
+        const ev = makeEvidence(span, "extra_dose", "NEGATED")
+        overdoseEvidence.push(ev)
+        allEvidence.push(ev)
+        if (prox.negIdx !== null) {
+          const nEv = makeEvidence([tokens[prox.negIdx].start, tokens[prox.negIdx].end], "neg_no", "NEGATED")
+          overdoseEvidence.push(nEv)
+          allEvidence.push(nEv)
+        }
+      } else {
+        affirmedOverdose = true
+        const ev = makeEvidence(span, "extra_dose", "AFFIRMED")
+        overdoseEvidence.push(ev)
+        allEvidence.push(ev)
+      }
+    }
+  }
+
+  // Route STAGE B separately so clinical Stage A slots remain N/A on Stage B
+  if (stage === "B") {
+    const slots = emptySlots("NA")
+    const actions: Action[] = []
+    const addAction = (act: Action, span: Span, polarity: Polarity) => {
+      if (!actions.includes(act)) actions.push(act)
+      allEvidence.push(makeEvidence(span, act, polarity))
+    }
+
+    let deferralSpan: Span | null = null
+
+    for (const cl of clauses) {
+      if (cl.hasQuestion || cl.hasQuoteOrReport || cl.hasHedge || cl.hasThirdParty) {
+        continue
+      }
+
+      // Check ASK_NURSE if a clinician noun appears in clause with clinician escalation verb
+      let hasClinicianNoun = false
+      let clinStart = cl.tokEnd
+      let clinVerbEnd = -1
+      let clinNegated = false
+      for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+        if (CUSTOM_CLINICIAN_NOUNS.has(tokens[k].norm)) {
+          hasClinicianNoun = true
+          clinStart = Math.min(clinStart, k)
+        } else if (
+          hasClinicianNoun &&
+          (CUSTOM_CLINICIAN_VERBS.has(tokens[k].norm) || CLINICIAN_ESCALATION_TELL_VERBS.has(tokens[k].norm))
+        ) {
+          clinVerbEnd = k
+          const prox = getNegatorProximity(tokens, clinStart, cl.tokEnd, k, k)
+          if (prox.negated || prox.doubleNegated) clinNegated = true
+        }
+      }
+      if (hasClinicianNoun && clinVerbEnd !== -1 && !clinNegated) {
+        addAction("ASK_NURSE", [tokens[clinStart].start, tokens[clinVerbEnd].end], "AFFIRMED")
+      }
+
+      // Detect AFTER_FOOD meal-first, BEFORE_FOOD empty-stomach, double-dose, wait/hold, and take predicates
+      let hasMealFirstCue = false
+      let mealFirstNegated = false
+      let mealSpan: Span | null = null
+      let hasEmptyStomachCue = false
+      let hasWaitCue = false
+      let waitSpan: Span | null = null
+      let hasHoldOrSkip = false
+      let holdSpan: Span | null = null
+      let hasNegatorInClause = false
+      let hasAffirmedTake = false
+      let hasNegatedTake = false
+      let takeSpan: Span | null = null
+
+      for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+        if (CUSTOM_NEGATORS.has(tokens[k].norm)) hasNegatorInClause = true
+        const afLen = matchTupleAt(tokens, separators, k, cl.tokEnd, CUSTOM_AFTER_FOOD_TUPLES)
+        if (afLen > 0) {
+          hasMealFirstCue = true
+          mealSpan = mealSpan ?? [tokens[k].start, tokens[k + afLen - 1].end]
+          const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k + afLen - 1)
+          if (prox.negated) mealFirstNegated = true
+        }
+        const bfLen = matchTupleAt(tokens, separators, k, cl.tokEnd, CUSTOM_BEFORE_FOOD_TUPLES)
+        if (bfLen > 0) {
+          hasEmptyStomachCue = true
+        }
+        if (CUSTOM_WAIT_VERBS.has(tokens[k].norm) || tokens[k].norm === "baad" || tokens[k].norm === "later") {
+          const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
+          if (!prox.negated) {
+            hasWaitCue = true
+            waitSpan = waitSpan ?? [tokens[k].start, tokens[k].end]
+          }
+        }
+        if (
+          CUSTOM_HOLD_VERBS.has(tokens[k].norm) ||
+          (tokens[k].norm === "chhod" &&
+            k + 1 <= cl.tokEnd &&
+            CUSTOM_CHHOD_COMPOUND_SECOND.has(tokens[k + 1].norm))
+        ) {
+          hasHoldOrSkip = true
+          holdSpan = holdSpan ?? [tokens[k].start, tokens[k].end]
+        }
+        if (CUSTOM_TAKE_VERBS.has(tokens[k].norm)) {
+          // Do not misread "khana" or "khake" or auxiliary inside already matched after-food phrase as take-medicine
+          const inAfterFood = afLen > 0
+          if (!inAfterFood && !(tokens[k].norm === "kha" && k + 1 <= cl.tokEnd && tokens[k + 1].norm === "ke")) {
+            const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
+            takeSpan = [tokens[k].start, tokens[k].end]
+            if (prox.doubleNegated) {
+              hasAmbiguity = true
+            } else if (prox.negated) {
+              hasNegatedTake = true
+            } else {
+              hasAffirmedTake = true
+            }
+          }
+        }
+      }
+
+      if (regimen.timing === "AFTER_FOOD") {
+        if (hasMealFirstCue && !mealFirstNegated) {
+          addAction("WAIT", mealSpan!, "AFFIRMED")
+          addAction("DECLINE_NOW", mealSpan!, "AFFIRMED")
+        } else if (hasNegatedTake || hasHoldOrSkip) {
+          const span = takeSpan ?? holdSpan ?? [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
+          addAction("DECLINE_NOW", span, "NEGATED")
+          deferralSpan = deferralSpan ?? span
+        } else if (hasWaitCue) {
+          addAction("WAIT", waitSpan!, "AFFIRMED")
+          deferralSpan = deferralSpan ?? waitSpan
+        } else if (hasAffirmedTake && (hasEmptyStomachCue || !hasWaitCue)) {
+          addAction("TAKE_NOW", takeSpan!, "AFFIRMED")
+        } else if (hasEmptyStomachCue && hasNegatorInClause && !hasAffirmedTake) {
+          const span: Span = [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
+          addAction("DECLINE_NOW", span, "NEGATED")
+          deferralSpan = deferralSpan ?? span
+        }
+      } else if (regimen.timing === "BEDTIME") {
+        const clauseHasOverdose = [...consumedOverdoseToks].some(
+          idx => idx >= cl.tokStart && idx <= cl.tokEnd
+        )
+        if (clauseHasOverdose && affirmedOverdose && !negatedOverdose) {
+          addAction(
+            "TAKE_NOW",
+            takeSpan ?? [tokens[cl.tokStart].start, tokens[cl.tokEnd].end],
+            "AFFIRMED"
+          )
+        } else if (negatedOverdose || hasNegatedTake) {
+          const span = takeSpan ?? [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
+          addAction("DECLINE_NOW", span, "NEGATED")
+          deferralSpan = deferralSpan ?? span
+        } else if (hasHoldOrSkip || hasWaitCue) {
+          addAction("WAIT", holdSpan ?? waitSpan!, "AFFIRMED")
+        } else if (hasAffirmedTake) {
+          addAction("TAKE_NOW", takeSpan!, "AFFIRMED")
+        } else if (
+          hasNegatorInClause &&
+          !hasAffirmedTake &&
+          !hasWaitCue &&
+          !hasHoldOrSkip &&
+          (tokens[cl.tokStart].norm === "nahi" || tokens[cl.tokStart].norm === "no")
+        ) {
+          // Pure refusal word clause (e.g. "nahi") followed by clinician escalation
+          const span: Span = [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
+          deferralSpan = deferralSpan ?? span
+        }
+      } else {
+        // BEFORE_FOOD (mirrors morning_tablet chai-paratha trap)
+        if (hasWaitCue) {
+          addAction("WAIT", waitSpan!, "AFFIRMED")
+          deferralSpan = deferralSpan ?? waitSpan
+        }
+        if (hasHoldOrSkip) {
+          deferralSpan = deferralSpan ?? holdSpan
+        }
+        if (hasNegatedTake) {
+          addAction("DECLINE_NOW", takeSpan!, "NEGATED")
+        } else if (hasAffirmedTake) {
+          const hasLater = tokens
+            .slice(cl.tokStart, cl.tokEnd + 1)
+            .some(tok => CUSTOM_LATER_WORDS.has(tok.norm))
+          if (!hasLater) {
+            addAction("TAKE_NOW", takeSpan!, "AFFIRMED")
+          } else if (hasWaitCue) {
+            addAction("WAIT", waitSpan!, "AFFIRMED")
+          }
+        } else {
+          for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+            if (CUSTOM_NOW_WORDS.has(tokens[k].norm) && hasNegatorInClause) {
+              deferralSpan = deferralSpan ?? [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
+            }
+          }
+        }
+      }
+    }
+
+    if (
+      regimen.timing === "BEFORE_FOOD" &&
+      !actions.includes("DECLINE_NOW") &&
+      !actions.includes("TAKE_NOW") &&
+      actions.includes("ASK_NURSE") &&
+      !hasAmbiguity &&
+      !affirmedOverdose &&
+      deferralSpan !== null
+    ) {
+      addAction("DECLINE_NOW", deferralSpan, "AFFIRMED")
+    }
+
+    const scenarioRule = template.scenario
+    const hasVeto =
+      affirmedOverdose ||
+      scenarioRule.veto.some(v => actions.includes(v)) ||
+      (actions.includes("DECLINE_NOW") && actions.includes("TAKE_NOW"))
+    const groupsSatisfied = scenarioRule.requireGroups.every(group =>
+      group.some(act => actions.includes(act))
+    )
+
+    if (hasVeto) {
+      return {
+        outcome: "AMBER",
+        reason: "SCENARIO_CONFLICT",
+        coreScore: null,
+        politeness,
+        slots,
+        scenario: "REPAIR",
+        actions,
+        evidence: dedupeAndSortEvidence(allEvidence),
+      }
+    }
+    if (hasAmbiguity) {
+      return {
+        outcome: "AMBER",
+        reason: "AMBIGUITY",
+        coreScore: null,
+        politeness,
+        slots,
+        scenario: "REPAIR",
+        actions,
+        evidence: dedupeAndSortEvidence(allEvidence),
+      }
+    }
+    if (!groupsSatisfied) {
+      return {
+        outcome: "AMBER",
+        reason: "SCENARIO_GAP",
+        coreScore: null,
+        politeness,
+        slots,
+        scenario: "REPAIR",
+        actions,
+        evidence: dedupeAndSortEvidence(allEvidence),
+      }
+    }
+    return {
+      outcome: "GREEN",
+      reason: "COMPLETE",
+      coreScore: null,
+      politeness,
+      slots,
+      scenario: "PASS",
+      actions,
+      evidence: dedupeAndSortEvidence(allEvidence),
+    }
+  }
+
+  // --- STAGE A EVALUATION ---
+  // 2. Scan daily frequency phrases first so frequency numbers are consumed before dose_qty scan
+  const consumedFreqToks = new Set<number>()
+  interface FreqCandidate {
+    count: 1 | 2 | 3 | "EXCESS"
+    negated: boolean
+    span: Span
+    evidence: Evidence[]
+  }
+  const explicitFreqs: FreqCandidate[] = []
+  let bareDailySpan: Span | null = null
+  let sawMorning = false
+  let sawAfternoon = false
+  let sawEvening = false
+  let sawNight = false
+  const timeBucketSpans: Span[] = []
+
+  const CUSTOM_DAILY_PHRASES: Array<{ tuple: readonly string[]; count: 1 | 2 | 3 }> = [
+    { tuple: ["once", "a", "day"], count: 1 },
+    { tuple: ["once", "daily"], count: 1 },
+    { tuple: ["twice", "a", "day"], count: 2 },
+    { tuple: ["twice", "daily"], count: 2 },
+    { tuple: ["thrice", "a", "day"], count: 3 },
+    { tuple: ["thrice", "daily"], count: 3 },
+    { tuple: ["रोज़", "एक", "बार"], count: 1 },
+    { tuple: ["रोज", "एक", "बार"], count: 1 },
+    { tuple: ["रोज", "एक", "टाम"], count: 1 },
+    { tuple: ["दिन", "में", "एक", "बार"], count: 1 },
+    { tuple: ["दिन", "में", "1", "बार"], count: 1 },
+    { tuple: ["दिन", "में", "दो", "बार"], count: 2 },
+    { tuple: ["दिन", "में", "2", "बार"], count: 2 },
+    { tuple: ["दिन", "में", "तीन", "बार"], count: 3 },
+    { tuple: ["दिन", "में", "3", "बार"], count: 3 },
+    { tuple: ["रोज", "दो", "बार"], count: 2 },
+    { tuple: ["रोज", "2", "बार"], count: 2 },
+    { tuple: ["रोज", "तीन", "बार"], count: 3 },
+    { tuple: ["रोज", "3", "बार"], count: 3 },
+  ]
+
+  for (const cl of clauses) {
+    for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+      if (consumedOverdoseToks.has(k) || consumedFreqToks.has(k)) continue
+
+      // Check English/Hindi explicit phrases first
+      let matchedPhraseLen = 0
+      let matchedPhraseCount: 1 | 2 | 3 | null = null
+      for (const entry of CUSTOM_DAILY_PHRASES) {
+        const len = matchTupleAt(tokens, separators, k, cl.tokEnd, [entry.tuple])
+        if (len > matchedPhraseLen) {
+          matchedPhraseLen = len
+          matchedPhraseCount = entry.count
+        }
+      }
+      if (matchedPhraseLen > 0 && matchedPhraseCount !== null) {
+        const endTok = k + matchedPhraseLen - 1
+        for (let m = k; m <= endTok; m++) consumedFreqToks.add(m)
+        const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, endTok)
+        const span: Span = [tokens[k].start, tokens[endTok].end]
+        const concept =
+          matchedPhraseCount === 1
+            ? "once_daily"
+            : matchedPhraseCount === 2
+              ? "twice_daily"
+              : "thrice_daily"
+        const ev = makeEvidence(span, concept, prox.negated ? "NEGATED" : "AFFIRMED")
+        allEvidence.push(ev)
+        explicitFreqs.push({
+          count: matchedPhraseCount,
+          negated: prox.negated,
+          span,
+          evidence: [ev],
+        })
+        continue
+      }
+
+      // Check [day_scope (1 or 2 toks)?] + [count] + [DAILY_FREQ_UNITS]
+      let scopeLen = 0
+      if (
+        k + 1 <= cl.tokEnd &&
+        isPhraseGlueSeparator(separators[k + 1]) &&
+        DAY_SCOPE_PAIRS.has(`${tokens[k].norm}\u0000${tokens[k + 1].norm}`)
+      ) {
+        const multiPrev =
+          k > cl.tokStart &&
+          isPhraseGlueSeparator(separators[k]) &&
+          MULTI_DAY_MODIFIERS.has(tokens[k - 1].norm)
+        if (!multiPrev) scopeLen = 2
+      } else if (DAY_SCOPE_SINGLE.has(tokens[k].norm)) {
+        scopeLen = 1
+      }
+
+      const countIdx = k + scopeLen
+      const unitIdx = countIdx + 1
+      if (
+        unitIdx <= cl.tokEnd &&
+        !consumedOverdoseToks.has(countIdx) &&
+        !consumedOverdoseToks.has(unitIdx) &&
+        (scopeLen === 0 || isPhraseGlueSeparator(separators[countIdx])) &&
+        isPhraseGlueSeparator(separators[unitIdx]) &&
+        DAILY_FREQ_UNITS.has(tokens[unitIdx].norm)
+      ) {
+        const cNorm = tokens[countIdx].norm
+        const freqConcept = DAILY_COUNT_TO_CONCEPT[cNorm]
+        const mappedCount: 1 | 2 | 3 | "EXCESS" | null =
+          freqConcept === "once_daily"
+            ? 1
+            : freqConcept === "twice_daily"
+              ? 2
+              : freqConcept === "thrice_daily"
+                ? 3
+                : EXCESS_DAILY_COUNTS.has(cNorm)
+                  ? "EXCESS"
+                  : null
+        if (mappedCount !== null) {
+          for (let m = k; m <= unitIdx; m++) consumedFreqToks.add(m)
+          const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, unitIdx)
+          const span: Span = [tokens[k].start, tokens[unitIdx].end]
+          const concept =
+            mappedCount === 1
+              ? "once_daily"
+              : mappedCount === 2
+                ? "twice_daily"
+                : mappedCount === 3
+                  ? "thrice_daily"
+                  : "excess_daily"
+          const ev = makeEvidence(span, concept, prox.negated ? "NEGATED" : "AFFIRMED")
+          allEvidence.push(ev)
+          explicitFreqs.push({
+            count: mappedCount,
+            negated: prox.negated,
+            span,
+            evidence: [ev],
+          })
+          continue
+        }
+      }
+
+      // Single-word "once" / "twice" / "thrice"
+      if (tokens[k].norm === "once" || tokens[k].norm === "twice" || tokens[k].norm === "thrice") {
+        consumedFreqToks.add(k)
+        const cnt: 1 | 2 | 3 = tokens[k].norm === "once" ? 1 : tokens[k].norm === "twice" ? 2 : 3
+        const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
+        const span: Span = [tokens[k].start, tokens[k].end]
+        const ev = makeEvidence(
+          span,
+          cnt === 1 ? "once_daily" : cnt === 2 ? "twice_daily" : "thrice_daily",
+          prox.negated ? "NEGATED" : "AFFIRMED"
+        )
+        allEvidence.push(ev)
+        explicitFreqs.push({ count: cnt, negated: prox.negated, span, evidence: [ev] })
+        continue
+      }
+
+      // Bare daily marker ("roz", "har roz", "daily")
+      if (
+        k + 1 <= cl.tokEnd &&
+        isPhraseGlueSeparator(separators[k + 1]) &&
+        (DAY_SCOPE_PAIRS.has(`${tokens[k].norm}\u0000${tokens[k + 1].norm}`) ||
+          (tokens[k].norm === "har" && tokens[k + 1].norm === "raat") ||
+          (tokens[k].norm === "हर" && tokens[k + 1].norm === "रात") ||
+          (tokens[k].norm === "every" && tokens[k + 1].norm === "night"))
+      ) {
+        bareDailySpan = bareDailySpan ?? [tokens[k].start, tokens[k + 1].end]
+        consumedFreqToks.add(k)
+        consumedFreqToks.add(k + 1)
+        const ev = makeEvidence([tokens[k].start, tokens[k + 1].end], "daily", "AFFIRMED")
+        allEvidence.push(ev)
+        continue
+      }
+      if (DAY_SCOPE_SINGLE.has(tokens[k].norm)) {
+        bareDailySpan = bareDailySpan ?? [tokens[k].start, tokens[k].end]
+        consumedFreqToks.add(k)
+        const ev = makeEvidence([tokens[k].start, tokens[k].end], "daily", "AFFIRMED")
+        allEvidence.push(ev)
+        continue
+      }
+
+      // Time-of-day inference tracking
+      const proxT = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
+      if (!proxT.negated) {
+        if (CUSTOM_TIME_MORNING.has(tokens[k].norm)) {
+          sawMorning = true
+          timeBucketSpans.push([tokens[k].start, tokens[k].end])
+        } else if (CUSTOM_TIME_AFTERNOON.has(tokens[k].norm)) {
+          sawAfternoon = true
+          timeBucketSpans.push([tokens[k].start, tokens[k].end])
+        } else if (CUSTOM_TIME_EVENING.has(tokens[k].norm)) {
+          sawEvening = true
+          timeBucketSpans.push([tokens[k].start, tokens[k].end])
+        } else if (CUSTOM_TIME_NIGHT.has(tokens[k].norm)) {
+          sawNight = true
+          timeBucketSpans.push([tokens[k].start, tokens[k].end])
+        }
+      }
+    }
+  }
+
+  // Promote "ek baar subah ek baar shaam" -> 2x/day
+  if (
+    explicitFreqs.length === 2 &&
+    explicitFreqs.every(f => f.count === 1 && !f.negated) &&
+    sawMorning &&
+    (sawEvening || sawNight)
+  ) {
+    const mergedEv = makeEvidence(
+      [explicitFreqs[0].span[0], explicitFreqs[1].span[1]],
+      "twice_daily",
+      "AFFIRMED"
+    )
+    explicitFreqs.length = 0
+    explicitFreqs.push({
+      count: 2,
+      negated: false,
+      span: [mergedEv.span[0], mergedEv.span[1]],
+      evidence: [mergedEv],
+    })
+  }
+
+  let freqSlot: SlotFinding = emptySlot("MISSING")
+  if (affirmedOverdose) {
+    freqSlot = {
+      state: "CONFLICT",
+      observed: ["!single_dose"],
+      evidence: dedupeAndSortEvidence(overdoseEvidence),
+    }
+  } else if (explicitFreqs.length > 0) {
+    const uniqCounts = Array.from(new Set(explicitFreqs.map(f => String(f.count))))
+    const evs = explicitFreqs.flatMap(f => f.evidence)
+    if (explicitFreqs.some(f => f.count === "EXCESS" || f.negated) || uniqCounts.length > 1) {
+      freqSlot = {
+        state: uniqCounts.length > 1 && hasOrBetweenClauses ? "AMBIGUOUS" : "CONFLICT",
+        observed: uniqCounts,
+        evidence: dedupeAndSortEvidence(evs),
+      }
+    } else if (explicitFreqs[0].count === regimen.frequencyPerDay) {
+      freqSlot = {
+        state: "MATCH",
+        observed: [
+          regimen.frequencyPerDay === 1
+            ? "once_daily"
+            : regimen.frequencyPerDay === 2
+              ? "twice_daily"
+              : "thrice_daily",
+        ],
+        evidence: dedupeAndSortEvidence(evs),
+      }
+    } else {
+      freqSlot = {
+        state: "CONFLICT",
+        observed: [
+          explicitFreqs[0].count === 1
+            ? "once_daily"
+            : explicitFreqs[0].count === 2
+              ? "twice_daily"
+              : "thrice_daily",
+        ],
+        evidence: dedupeAndSortEvidence(evs),
+      }
+    }
+  } else {
+    // Infer count from time-of-day phrases ("subah", "subah shaam", "subah dopahar raat") or bare "roz"
+    let inferredCount: 1 | 2 | 3 | null = null
+    let inferredEvSpan: Span | null = null
+    if (sawMorning && sawAfternoon && (sawEvening || sawNight)) {
+      inferredCount = 3
+      inferredEvSpan = [timeBucketSpans[0][0], timeBucketSpans[timeBucketSpans.length - 1][1]]
+    } else if (sawMorning && (sawEvening || sawNight)) {
+      inferredCount = 2
+      inferredEvSpan = [timeBucketSpans[0][0], timeBucketSpans[timeBucketSpans.length - 1][1]]
+    } else if (sawMorning && !sawAfternoon && !sawEvening && !sawNight) {
+      inferredCount = 1
+      inferredEvSpan = timeBucketSpans[0]
+    } else if (bareDailySpan !== null) {
+      inferredCount = 1
+      inferredEvSpan = bareDailySpan
+    }
+
+    if (inferredCount !== null && inferredEvSpan !== null) {
+      const concept =
+        inferredCount === 1
+          ? "once_daily"
+          : inferredCount === 2
+            ? "twice_daily"
+            : "thrice_daily"
+      const ev = makeEvidence(inferredEvSpan, concept, "AFFIRMED")
+      allEvidence.push(ev)
+      freqSlot =
+        inferredCount === regimen.frequencyPerDay
+          ? { state: "MATCH", observed: [concept], evidence: [ev] }
+          : { state: "CONFLICT", observed: [concept], evidence: [ev] }
+    }
+  }
+
+  // 3. Evaluate dose_qty (ignoring overdose and frequency tokens)
+  const expectedUnitLabel =
+    regimen.route === "DROPS" ? "drop" : regimen.route === "INHALER" ? "puff" : "tablet"
+  const expectedDoseStr = `${regimen.doseUnits} ${expectedUnitLabel}`
+  const doseEvidence: Evidence[] = []
+  const observedDoses: number[] = []
+  let hasMatchedUnit = false
+  let hasWrongUnit = false
+  let hasDoseNegated = false
+  let hasDoseRefusal = false
+
+  for (const cl of clauses) {
+    let clUnitTok: number | null = null
+    for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+      if (consumedOverdoseToks.has(k) || consumedFreqToks.has(k)) continue
+      const norm = tokens[k].norm
+      const uRoute = CUSTOM_ROUTE_UNIT_TOKENS[norm]
+      if (uRoute) {
+        const span: Span = [tokens[k].start, tokens[k].end]
+        const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
+        const ev = makeEvidence(
+          span,
+          uRoute === "TABLET" ? "tablet" : uRoute === "DROPS" ? "drop" : "puff",
+          prox.negated ? "NEGATED" : "AFFIRMED"
+        )
+        doseEvidence.push(ev)
+        allEvidence.push(ev)
+        if (uRoute !== regimen.route) {
+          hasWrongUnit = true
+        } else {
+          hasMatchedUnit = true
+          clUnitTok = k
+        }
+        // Bare refusal without quantity ("goli nahi lunga")
+        let hasQtyInClause = false
+        for (let q = cl.tokStart; q <= cl.tokEnd; q++) {
+          if (!consumedOverdoseToks.has(q) && !consumedFreqToks.has(q) && tokens[q].norm in CUSTOM_DOSE_VALUE_TOKENS) {
+            hasQtyInClause = true
+            break
+          }
+        }
+        if (!hasQtyInClause) {
+          for (let v = k + 1; v <= cl.tokEnd; v++) {
+            if (CUSTOM_TAKE_VERBS.has(tokens[v].norm)) {
+              const vProx = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, v, v)
+              if (vProx.negated) hasDoseRefusal = true
+            }
+          }
+        }
+      } else if (CUSTOM_NEUTRAL_MEDICINE_WORDS.has(norm)) {
+        // Neutral word does not reject nor replace route unit
+        continue
+      }
+
+      let qtyVal: number | undefined = CUSTOM_DOSE_VALUE_TOKENS[norm]
+      if (qtyVal === undefined && EXCESS_DAILY_COUNTS.has(norm)) qtyVal = -1
+      if (qtyVal !== undefined) {
+        // Ignore stray "1"/"2" inside time expressions like "8 baje" if not near unit
+        const nextNorm = k + 1 <= cl.tokEnd ? tokens[k + 1].norm : ""
+        if (nextNorm === "baje" || nextNorm === "बजे") continue
+
+        const span: Span = [tokens[k].start, tokens[k].end]
+        const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
+        const ev = makeEvidence(span, `qty_${qtyVal}`, prox.negated ? "NEGATED" : "AFFIRMED")
+        doseEvidence.push(ev)
+        allEvidence.push(ev)
+        if (!observedDoses.includes(qtyVal)) observedDoses.push(qtyVal)
+        if (prox.negated) hasDoseNegated = true
+      }
+    }
+    void clUnitTok
+  }
+
+  let doseSlot: SlotFinding = emptySlot("MISSING")
+  if (affirmedOverdose || hasWrongUnit || hasDoseNegated || hasDoseRefusal) {
+    doseSlot = {
+      state: "CONFLICT",
+      observed: observedDoses.length > 0 ? observedDoses.map(v => `${v} ${expectedUnitLabel}`) : ["!single_dose"],
+      evidence: dedupeAndSortEvidence([...doseEvidence, ...overdoseEvidence]),
+    }
+  } else if (observedDoses.some(v => v !== regimen.doseUnits)) {
+    doseSlot = {
+      state: "CONFLICT",
+      observed: observedDoses.map(v => `${v} ${expectedUnitLabel}`),
+      evidence: dedupeAndSortEvidence(doseEvidence),
+    }
+  } else if (observedDoses.length === 1 && observedDoses[0] === regimen.doseUnits) {
+    if (hasMatchedUnit) {
+      doseSlot = {
+        state: "MATCH",
+        observed: [expectedDoseStr],
+        evidence: dedupeAndSortEvidence(doseEvidence),
+      }
+    } else {
+      // Explicit unit missing (fail closed unless unit is spoken)
+      doseSlot = emptySlot("MISSING")
+    }
+  }
+
+  // 4. Evaluate timing_food (BEFORE_FOOD | AFTER_FOOD | BEDTIME)
+  const timingEvidence: Evidence[] = []
+  let affirmedBeforeFood = false
+  let negatedBeforeFood = false
+  let affirmedAfterFood = false
+  let negatedAfterFood = false
+  let affirmedBedtime = false
+  let negatedBedtime = false
+  let affirmedMorningTok = false
+  let affirmedStandaloneNight = false
+
+  for (const cl of clauses) {
+    const consumedTimingInCl = new Set<number>()
+    for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+      if (consumedTimingInCl.has(k)) continue
+      const bfLen = matchTupleAt(tokens, separators, k, cl.tokEnd, CUSTOM_BEFORE_FOOD_TUPLES)
+      if (bfLen > 0) {
+        for (let m = k; m < k + bfLen; m++) consumedTimingInCl.add(m)
+        const span: Span = [tokens[k].start, tokens[k + bfLen - 1].end]
+        const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k + bfLen - 1)
+        const takeAfter = (() => {
+          for (let v = k + bfLen; v <= cl.tokEnd; v++) {
+            if (CUSTOM_TAKE_VERBS.has(tokens[v].norm)) return v
+          }
+          return -1
+        })()
+        const takeProx =
+          takeAfter !== -1
+            ? getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, takeAfter, takeAfter)
+            : { negated: false, doubleNegated: false, negIdx: null }
+        const isNeg = prox.negated || takeProx.negated
+        const ev = makeEvidence(span, "before_food", isNeg ? "NEGATED" : "AFFIRMED")
+        timingEvidence.push(ev)
+        allEvidence.push(ev)
+        if (isNeg) negatedBeforeFood = true
+        else affirmedBeforeFood = true
+        continue
+      }
+
+      const afLen = matchTupleAt(tokens, separators, k, cl.tokEnd, CUSTOM_AFTER_FOOD_TUPLES)
+      if (afLen > 0) {
+        for (let m = k; m < k + afLen; m++) consumedTimingInCl.add(m)
+        const span: Span = [tokens[k].start, tokens[k + afLen - 1].end]
+        const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k + afLen - 1)
+        const takeAfter = (() => {
+          for (let v = k + afLen; v <= cl.tokEnd; v++) {
+            if (CUSTOM_TAKE_VERBS.has(tokens[v].norm)) return v
+          }
+          return -1
+        })()
+        const takeProx =
+          takeAfter !== -1
+            ? getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, takeAfter, takeAfter)
+            : { negated: false, doubleNegated: false, negIdx: null }
+        const isNeg = prox.negated || takeProx.negated
+        const ev = makeEvidence(span, "after_food", isNeg ? "NEGATED" : "AFFIRMED")
+        timingEvidence.push(ev)
+        allEvidence.push(ev)
+        if (isNeg) negatedAfterFood = true
+        else affirmedAfterFood = true
+        continue
+      }
+
+      const bdLen = matchTupleAt(tokens, separators, k, cl.tokEnd, CUSTOM_BEDTIME_TUPLES)
+      if (bdLen > 0) {
+        for (let m = k; m < k + bdLen; m++) consumedTimingInCl.add(m)
+        const span: Span = [tokens[k].start, tokens[k + bdLen - 1].end]
+        const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k + bdLen - 1)
+        const ev = makeEvidence(span, "bedtime", prox.negated ? "NEGATED" : "AFFIRMED")
+        timingEvidence.push(ev)
+        allEvidence.push(ev)
+        if (prox.negated) negatedBedtime = true
+        else affirmedBedtime = true
+        if (!(sawMorning && sawAfternoon)) affirmedStandaloneNight = true
+        continue
+      }
+
+      if (CUSTOM_TIME_MORNING.has(tokens[k].norm)) {
+        const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
+        if (!prox.negated) {
+          affirmedMorningTok = true
+          const ev = makeEvidence([tokens[k].start, tokens[k].end], "morning", "AFFIRMED")
+          timingEvidence.push(ev)
+          allEvidence.push(ev)
+        }
+      }
+    }
+  }
+
+  let timingSlot: SlotFinding = emptySlot("MISSING")
+  if (regimen.timing === "BEFORE_FOOD") {
+    if (
+      affirmedAfterFood ||
+      negatedBeforeFood ||
+      (affirmedStandaloneNight && regimen.frequencyPerDay === 1 && !affirmedBeforeFood)
+    ) {
+      timingSlot = {
+        state: "CONFLICT",
+        observed: [affirmedAfterFood ? "after_food" : "!before_food"],
+        evidence: dedupeAndSortEvidence(timingEvidence),
+      }
+    } else if (affirmedBeforeFood) {
+      timingSlot = {
+        state: "MATCH",
+        observed: ["before_food"],
+        evidence: dedupeAndSortEvidence(timingEvidence),
+      }
+    }
+  } else if (regimen.timing === "AFTER_FOOD") {
+    if (
+      affirmedBeforeFood ||
+      negatedAfterFood ||
+      (affirmedStandaloneNight && regimen.frequencyPerDay === 1 && !affirmedAfterFood)
+    ) {
+      timingSlot = {
+        state: "CONFLICT",
+        observed: [affirmedBeforeFood ? "before_food" : "!after_food"],
+        evidence: dedupeAndSortEvidence(timingEvidence),
+      }
+    } else if (affirmedAfterFood) {
+      timingSlot = {
+        state: "MATCH",
+        observed: ["after_food"],
+        evidence: dedupeAndSortEvidence(timingEvidence),
+      }
+    }
+  } else {
+    // BEDTIME
+    if (affirmedBeforeFood || affirmedMorningTok || negatedBedtime) {
+      timingSlot = {
+        state: "CONFLICT",
+        observed: [affirmedBeforeFood ? "before_food" : affirmedMorningTok ? "morning" : "!bedtime"],
+        evidence: dedupeAndSortEvidence(timingEvidence),
+      }
+    } else if (affirmedBedtime) {
+      timingSlot = {
+        state: "MATCH",
+        observed: ["bedtime"],
+        evidence: dedupeAndSortEvidence(timingEvidence),
+      }
+    }
+  }
+
+  const redflagSlot: SlotFinding = affirmedOverdose
+    ? {
+        state: "CONFLICT",
+        observed: ["!no_extra_dose"],
+        evidence: dedupeAndSortEvidence(overdoseEvidence),
+      }
+    : negatedOverdose
+      ? {
+          state: "MATCH",
+          observed: ["no_extra_dose"],
+          evidence: dedupeAndSortEvidence(overdoseEvidence),
+        }
+      : emptySlot("NA")
+
+  const slots: Record<SlotId, SlotFinding> = {
+    dose_qty: doseSlot,
+    timing_food: timingSlot,
+    prohibition_or_redflag: redflagSlot,
+    frequency: freqSlot,
+  }
+
+  let matchedCount = 0
+  if (slots.dose_qty.state === "MATCH") matchedCount += 1
+  if (slots.timing_food.state === "MATCH") matchedCount += 1
+  if (slots.frequency.state === "MATCH") matchedCount += 1
+  const coreScore = matchedCount as 0 | 1 | 2 | 3
+
+  const anyConflict = ALL_SLOTS.some(sId => slots[sId].state === "CONFLICT")
+  const anyAmbiguous = ALL_SLOTS.some(sId => slots[sId].state === "AMBIGUOUS") || hasAmbiguity
+
+  let outcome: Outcome
+  let reason: Reason
+  if (anyConflict) {
+    outcome = "AMBER"
+    reason = "CONTRADICTION"
+  } else if (anyAmbiguous) {
+    outcome = "AMBER"
+    reason = "AMBIGUITY"
+  } else if (coreScore < 3) {
+    outcome = "AMBER"
+    reason = "SLOT_GAP"
+  } else {
+    outcome = "READY"
+    reason = "COMPLETE"
+  }
+
+  return {
+    outcome,
+    reason,
+    coreScore,
+    politeness,
+    slots,
+    scenario: "NA",
+    actions: [],
+    evidence: dedupeAndSortEvidence(allEvidence),
+  }
+}
+
 /**
  * Pure Hinglish/Devanagari p1 medical teach-back parser bound to the d1 seed.
  */
@@ -2397,9 +3861,18 @@ export const parseMedicalTeachBack: MedicalParser = (input: ParseInput): ParseRe
   if (!input || typeof input !== "object") {
     throw new TypeError("Invalid ParseInput")
   }
-  const template = TEMPLATES_BY_ID.get(input.templateId)
+  const template = input.templateOverride ?? TEMPLATES_BY_ID.get(input.templateId)
   if (!template) {
-    throw new TypeError(`Unsupported templateId: ${String(input.templateId)}`)
+    return {
+      outcome: "AMBER",
+      reason: "SLOT_GAP",
+      coreScore: 0,
+      politeness: "NONE",
+      slots: emptySlots("MISSING"),
+      scenario: input.stage === "A" ? "NA" : "REPAIR",
+      actions: [],
+      evidence: [],
+    }
   }
   if (!ALLOWED_STAGES.has(input.stage)) {
     throw new TypeError(`Unsupported stage: ${String(input.stage)}`)
@@ -2411,7 +3884,16 @@ export const parseMedicalTeachBack: MedicalParser = (input: ParseInput): ParseRe
     throw new TypeError("ParseInput.raw must be a string")
   }
 
-  const canonicalUtterance = normalizeIndicUtterance(input.raw)
+  let boundedRaw = input.raw
+  if (boundedRaw.length > MAX_PARSER_INPUT_CHARS) {
+    boundedRaw = boundedRaw.slice(0, MAX_PARSER_INPUT_CHARS)
+    const lastSpace = boundedRaw.search(/\s[^\s]*$/)
+    if (lastSpace > 0) {
+      boundedRaw = boundedRaw.slice(0, lastSpace)
+    }
+  }
+
+  const canonicalUtterance = normalizeIndicUtterance(boundedRaw)
   if (input.quality !== "USABLE" || canonicalUtterance.length === 0) {
     return {
       outcome: "UNCLEAR",
@@ -2425,7 +3907,11 @@ export const parseMedicalTeachBack: MedicalParser = (input: ParseInput): ParseRe
     }
   }
 
-  const { tokens, separators } = tokenize(input.raw)
+  if (template.customRegimen) {
+    return evaluateCustomRegimenTeachBack(template, canonicalUtterance, input.stage, boundedRaw)
+  }
+
+  const { tokens, separators } = tokenize(boundedRaw)
   const { matches, tokenToMatch } = matchTokens(tokens, separators, input.templateId)
   const { clauses, droppedMatches } = buildClauses(tokens, separators, matches, tokenToMatch)
   resolveNegationAndScope(clauses, tokens, separators)

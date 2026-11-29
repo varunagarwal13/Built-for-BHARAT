@@ -7,6 +7,7 @@ import {
 import type { FollowUp, Locale, Preset, SpeakerTag, Stage, Template } from "./domain/contracts"
 import {
   buildReceiptPayload,
+  buildSessionParseInput,
   createInitialState,
   rehearsalReducer,
   type RehearsalState,
@@ -94,6 +95,9 @@ export function App() {
   const [hasLocalVoice, setHasLocalVoice] = useState(false)
   const [liveInterim, setLiveInterim] = useState("")
   const [liveFinals, setLiveFinals] = useState("")
+  const liveTranscriptRef = useRef({ finals: "", interim: "" })
+  liveTranscriptRef.current = { finals: liveFinals, interim: liveInterim }
+  const sealingInFlightRef = useRef(false)
   const [isSubmittingSampleAudio, setIsSubmittingSampleAudio] = useState(false)
   const sampleAbortRef = useRef<{ aborted: boolean; resolve?: () => void } | null>(null)
   const [countdownSec, setCountdownSec] = useState(5)
@@ -367,20 +371,33 @@ export function App() {
               setLiveFinals("")
               dispatch({ type: "LISTENING_SEGMENT_CAP", token, finalsText })
             },
-            onEnded: ({ finalsText, endedAt, error }) => {
+            onEnded: ({ finalsText, preservedText, endedAt, error }) => {
               setLiveInterim("")
               setLiveFinals("")
-              dispatch({ type: "ASR_SEGMENT_ENDED", token, finalsText, endedAt, error })
+              dispatch({
+                type: "ASR_SEGMENT_ENDED",
+                token,
+                finalsText,
+                preservedText,
+                endedAt,
+                error,
+              })
             },
           },
         })
       } catch (err) {
+        const preservedFallback = [liveTranscriptRef.current.finals, liveTranscriptRef.current.interim]
+          .filter(Boolean)
+          .join(" ")
+          .trim()
         setLiveInterim("")
+        setLiveFinals("")
         dispatch({
           type: "ASR_SEGMENT_ENDED",
           token,
           finalsText: "",
-          error: err instanceof Error ? err.message : "Microphone could not start.",
+          preservedText: preservedFallback,
+          error: err instanceof Error ? err.message : "Live mic unavailable — dictate here with Wispr Flow or type",
         })
       }
     },
@@ -401,12 +418,7 @@ export function App() {
       const drained = await audio.finishAndDrainRecognition()
       setLiveInterim("")
       setLiveFinals("")
-      const input = {
-        templateId: cur.template.templateId,
-        stage,
-        raw: drained.raw,
-        quality: drained.quality,
-      } as const
+      const input = buildSessionParseInput(cur.template, stage, drained.raw, drained.quality)
       const result = parseMedicalTeachBack(input)
       const matched = result.outcome === "READY" || result.outcome === "GREEN"
       void audio.playCue("SLOT_RESULT", matched)
@@ -421,13 +433,40 @@ export function App() {
       })
     } catch (err) {
       setLiveInterim("")
+      setLiveFinals("")
       dispatch({
         type: "SUBMIT_FAILED_DEVICE",
         token: subToken,
-        message: err instanceof Error ? err.message : "Recognition end missing",
+        message: err instanceof Error ? err.message : "Live mic unavailable — dictate here with Wispr Flow or type",
       })
     }
   }, [audio, nextToken])
+
+  const handleSubmitManualSpeech = useCallback(
+    (stage: Stage, rawText: string) => {
+      const cur = stateRef.current
+      if (!cur.template) return
+      const trimmed = rawText.trim().slice(0, 2000)
+      if (!trimmed) return
+      const subToken = nextToken()
+      dispatch({ type: "BEGIN_SUBMIT_STAGE", token: subToken })
+      setLiveInterim("")
+      setLiveFinals("")
+      const input = buildSessionParseInput(cur.template, stage, trimmed, "USABLE")
+      const result = parseMedicalTeachBack(input)
+      const matched = result.outcome === "READY" || result.outcome === "GREEN"
+      void audio.playCue("SLOT_RESULT", matched)
+      dispatch({
+        type: "SUBMIT_TURN",
+        token: subToken,
+        stage,
+        input,
+        result,
+        at: new Date().toISOString(),
+      })
+    },
+    [audio, nextToken]
+  )
 
   const handleRunEvaluatorSample = useCallback(async () => {
     const cur = stateRef.current
@@ -452,7 +491,7 @@ export function App() {
       sampleAbortRef.current = abortHandle
       try {
         await Promise.race([
-          audio.speakLocalPrompt(scriptTurn.raw, cur.locale, { watchdogMs: 8000 }),
+          audio.speakLocalPrompt(scriptTurn.raw, cur.locale),
           new Promise<void>(resolve => {
             abortHandle.resolve = resolve
           }),
@@ -472,16 +511,12 @@ export function App() {
       latest.sessionId !== startSessionId ||
       latest.frame !== startFrame ||
       latest.revision !== startRevision ||
-      latest.template?.templateId !== startTemplateId
+      !latest.template ||
+      latest.template.templateId !== startTemplateId
     ) {
       return
     }
-    const input = {
-      templateId: startTemplateId,
-      stage,
-      raw: scriptTurn.raw,
-      quality: scriptTurn.quality,
-    } as const
+    const input = buildSessionParseInput(latest.template, stage, scriptTurn.raw, scriptTurn.quality)
     const result = parseMedicalTeachBack(input)
     dispatch({
       type: "SUBMIT_TURN",
@@ -518,10 +553,11 @@ export function App() {
   )
 
   const handlePrepareReminder = useCallback(() => {
+    audio.cancelOutput()
     const token = nextToken()
     dispatch({ type: "ENTER_MIC_RELEASE", token })
     void runMicRelease(token)
-  }, [nextToken, runMicRelease])
+  }, [audio, nextToken, runMicRelease])
 
   const handleRetryRelease = useCallback(() => {
     const token = nextToken()
@@ -620,6 +656,9 @@ export function App() {
       try {
         const res = await saveReceiptAtomically(defaultDb, prepared)
         if (res.status === "VERIFIED") {
+          if (res.fallbackMemory) {
+            setStorageAvailable(false)
+          }
           dispatch({
             type: "COMMIT_SUCCEEDED",
             token,
@@ -657,7 +696,8 @@ export function App() {
 
   const handleApproveAndSeal = useCallback(async () => {
     const cur = stateRef.current
-    if (cur.voiceState === "committing") return
+    if (sealingInFlightRef.current || cur.voiceState === "committing") return
+    sealingInFlightRef.current = true
     audio.stopPreview()
     setIsPlayingClip(false)
     const token = nextToken()
@@ -677,13 +717,16 @@ export function App() {
           conflict: false,
         },
       })
+    } finally {
+      sealingInFlightRef.current = false
     }
   }, [audio, executeCommit, nextToken])
 
   const handleSelectFollowUp = useCallback(
     async (followUp: FollowUp) => {
       const cur = stateRef.current
-      if (cur.voiceState === "committing") return
+      if (sealingInFlightRef.current || cur.voiceState === "committing") return
+      sealingInFlightRef.current = true
       audio.stopPreview()
       setIsPlayingClip(false)
       const token = nextToken()
@@ -703,6 +746,8 @@ export function App() {
             conflict: false,
           },
         })
+      } finally {
+        sealingInFlightRef.current = false
       }
     },
     [audio, executeCommit, nextToken]
@@ -856,6 +901,7 @@ export function App() {
           onStartListening={append => void handleStartListening(append)}
           onPauseListening={handlePauseListening}
           onFinishSpeech={() => void handleFinishLiveSpeech()}
+          onSubmitManualTranscript={raw => handleSubmitManualSpeech("A", raw)}
           onRunSample={() => void handleRunEvaluatorSample()}
           onSkipSampleAudio={handleSkipSampleAudio}
           onAdvanceToB={() => {
@@ -986,6 +1032,7 @@ export function App() {
           headingRef={headingRef}
           state={state}
           isPlayingReminder={isPlayingClip}
+          storageUnavailable={!storageAvailable}
           onPlayReminder={() =>
             state.sealedAudio && handlePlayWav(state.sealedAudio.wav)
           }

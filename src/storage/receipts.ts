@@ -16,7 +16,7 @@ import type {
 import { SEED } from "../domain/parser"
 import { parseWavHeader } from "../audio/wav"
 import type { TeachBackDB } from "./db"
-import { canonicalJSON, sha256Hex } from "./hash"
+import { canonicalJSON, sha256Hex, sha256Portable } from "./hash"
 
 const HEX32_RE = /^[0-9a-f]{32}$/
 const HEX64_RE = /^[0-9a-f]{64}$/
@@ -56,10 +56,61 @@ export class ReceiptConflictError extends Error {
 }
 
 export type ReceiptVerificationResult =
-  | { status: "VERIFIED"; record: SessionRecord; audio: AudioBlobRecord | null }
+  | { status: "VERIFIED"; record: SessionRecord; audio: AudioBlobRecord | null; fallbackMemory?: boolean }
   | { status: "NOT_FOUND"; reason: string }
   | { status: "UNSUPPORTED"; reason: string; record: SessionRecord }
   | { status: "FAILED"; reason: string; record?: SessionRecord; audio?: AudioBlobRecord | null }
+
+interface SessionFallbackBucket {
+  sessions: Map<string, SessionRecord>
+  audio: Map<string, AudioBlobRecord>
+}
+
+const fallbackStoreByDb = new WeakMap<object, SessionFallbackBucket>()
+
+function getFallbackBucket(db: TeachBackDB): SessionFallbackBucket {
+  let bucket = fallbackStoreByDb.get(db)
+  if (!bucket) {
+    bucket = { sessions: new Map(), audio: new Map() }
+    fallbackStoreByDb.set(db, bucket)
+  }
+  return bucket
+}
+
+export function resetSessionReceiptFallback(db?: TeachBackDB): void {
+  if (db) {
+    fallbackStoreByDb.delete(db)
+  }
+}
+
+export function hasSessionReceiptFallback(db: TeachBackDB): boolean {
+  const bucket = fallbackStoreByDb.get(db)
+  return Boolean(bucket && bucket.sessions.size > 0)
+}
+
+/** Synchronous per-record structural and canonical SHA-256 verification for KPIs and lists. */
+export function verifyReceiptSync(
+  record: unknown
+): { ok: true } | { ok: false; reason: string } {
+  const shape = validateSessionRecord(record)
+  if (!shape.ok) {
+    return { ok: false, reason: shape.reason }
+  }
+  const r = record as SessionRecord
+  try {
+    const canonical = canonicalJSON(r.payload)
+    const computedSha = sha256Portable(new TextEncoder().encode(canonical))
+    if (computedSha !== r.sha256) {
+      return { ok: false, reason: "Integrity check failed: payload digest mismatch" }
+    }
+    return { ok: true }
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err instanceof Error ? err.message : "Canonical serialization failed",
+    }
+  }
+}
 
 function isValidTimestamp(ts: unknown): ts is string {
   return typeof ts === "string" && ISO_UTC_RE.test(ts) && !Number.isNaN(Date.parse(ts))
@@ -392,6 +443,7 @@ export async function verifyStoredReceipt(
 /**
  * Commit frozen SessionRecord + optional AudioBlobRecord atomically using add(), supporting
  * idempotent retry for identical payload/digest and rejecting conflicting IDs, then verify readback.
+ * Falls back cleanly to a session-scoped in-memory store if IndexedDB is blocked or over quota.
  */
 export async function saveReceiptAtomically(
   db: TeachBackDB,
@@ -399,11 +451,11 @@ export async function saveReceiptAtomically(
 ): Promise<ReceiptVerificationResult> {
   const { record, audio } = prepared
   const expectedCanonical = canonicalJSON(record.payload)
+  const bucket = getFallbackBucket(db)
 
-  await db.transaction("rw", db.sessions, db.audioBlobs, async () => {
-    const existingSession = await db.sessions.get(record.sessionId)
-    const existingAudio = await db.audioBlobs.get(record.sessionId)
-
+  const checkFallbackConflict = () => {
+    const existingSession = bucket.sessions.get(record.sessionId)
+    const existingAudio = bucket.audio.get(record.sessionId)
     if (existingSession) {
       let existingCanonical = ""
       try {
@@ -421,33 +473,124 @@ export async function saveReceiptAtomically(
       if (!samePayload || !sameAudioMeta) {
         throw new ReceiptConflictError("Conflicting record already exists under this sessionId")
       }
-      return
+      return true
     }
-
     if (existingAudio) {
       throw new ReceiptConflictError("Unexpected orphan audio blob exists under this sessionId")
     }
-    if (audio) {
-      await db.audioBlobs.add(audio)
-    }
-    await db.sessions.add(record)
-  })
+    return false
+  }
 
-  // Full readback verification outside write transaction before sealed UI display
-  return loadAndVerifyReceipt(db, record.sessionId)
+  try {
+    await db.transaction("rw", db.sessions, db.audioBlobs, async () => {
+      const existingSession = await db.sessions.get(record.sessionId)
+      const existingAudio = await db.audioBlobs.get(record.sessionId)
+
+      if (existingSession) {
+        let existingCanonical = ""
+        try {
+          existingCanonical = canonicalJSON(existingSession.payload)
+        } catch {
+          throw new ReceiptConflictError("Existing record under sessionId is malformed")
+        }
+        const samePayload =
+          existingSession.sha256 === record.sha256 && existingCanonical === expectedCanonical
+        const sameAudioMeta = audio
+          ? existingAudio !== undefined &&
+            existingAudio.sha256 === audio.sha256 &&
+            existingAudio.wav.size === audio.wav.size
+          : existingAudio === undefined
+        if (!samePayload || !sameAudioMeta) {
+          throw new ReceiptConflictError("Conflicting record already exists under this sessionId")
+        }
+        return
+      }
+
+      if (existingAudio) {
+        throw new ReceiptConflictError("Unexpected orphan audio blob exists under this sessionId")
+      }
+      if (audio) {
+        await db.audioBlobs.add(audio)
+      }
+      await db.sessions.add(record)
+    })
+
+    // Full readback verification outside write transaction before sealed UI display
+    return await loadAndVerifyReceipt(db, record.sessionId)
+  } catch (err) {
+    if (err instanceof ReceiptConflictError) {
+      throw err
+    }
+    const alreadyExists = checkFallbackConflict()
+    if (!alreadyExists) {
+      bucket.sessions.set(record.sessionId, record)
+      if (audio) {
+        bucket.audio.set(record.sessionId, audio)
+      }
+    }
+    const verified = await verifyStoredReceipt(
+      bucket.sessions.get(record.sessionId),
+      bucket.audio.get(record.sessionId) ?? null
+    )
+    if (verified.status === "VERIFIED") {
+      return { ...verified, fallbackMemory: true }
+    }
+    return verified
+  }
 }
 
 export async function loadAndVerifyReceipt(
   db: TeachBackDB,
   sessionId: string
 ): Promise<ReceiptVerificationResult> {
-  const [record, audio] = await Promise.all([
-    db.sessions.get(sessionId),
-    db.audioBlobs.get(sessionId),
-  ])
+  let record: SessionRecord | undefined
+  let audio: AudioBlobRecord | undefined
+  try {
+    ;[record, audio] = await Promise.all([
+      db.sessions.get(sessionId),
+      db.audioBlobs.get(sessionId),
+    ])
+  } catch {
+    record = undefined
+    audio = undefined
+  }
+
+  if (!record) {
+    const bucket = getFallbackBucket(db)
+    const fallbackRec = bucket.sessions.get(sessionId)
+    const fallbackAud = bucket.audio.get(sessionId) ?? null
+    if (fallbackRec) {
+      const verified = await verifyStoredReceipt(fallbackRec, fallbackAud)
+      return verified.status === "VERIFIED" ? { ...verified, fallbackMemory: true } : verified
+    }
+  }
+
   return verifyStoredReceipt(record, audio)
 }
 
 export async function listSavedReceipts(db: TeachBackDB): Promise<SessionRecord[]> {
-  return db.sessions.orderBy("createdAt").reverse().toArray()
+  let diskRows: SessionRecord[] = []
+  try {
+    diskRows = await db.sessions.orderBy("createdAt").reverse().toArray()
+  } catch {
+    diskRows = []
+  }
+
+  const bucket = getFallbackBucket(db)
+  if (bucket.sessions.size === 0) {
+    return diskRows
+  }
+
+  const merged = new Map<string, SessionRecord>()
+  for (const row of diskRows) {
+    if (row?.sessionId) merged.set(row.sessionId, row)
+  }
+  for (const row of bucket.sessions.values()) {
+    if (!merged.has(row.sessionId)) {
+      merged.set(row.sessionId, row)
+    }
+  }
+  return Array.from(merged.values()).sort((a, b) =>
+    String(b?.createdAt ?? "").localeCompare(String(a?.createdAt ?? ""))
+  )
 }

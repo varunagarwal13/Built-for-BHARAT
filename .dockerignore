@@ -4,6 +4,8 @@
 **/dist/**
 **/.git
 **/.git/**
+**/tests
+**/tests/**
 **/audit_export
 **/audit_export/**
 **/.impeccable
@@ -20,6 +22,9 @@
 **/playwright-report/**
 **/.playwright-mcp
 **/.playwright-mcp/**
+**/.DS_Store
+**/Thumbs.db
+**/*.log
 **/*.[mM][pP]4
 **/*.[wW][aA][vV]
 **/*.[zZ][iI][pP]

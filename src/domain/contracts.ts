@@ -51,6 +51,16 @@ export interface BilingualNote {
   hi: string
   en: string
 }
+export type CustomRegimenRoute = "TABLET" | "DROPS" | "INHALER"
+export type CustomRegimenTiming = "BEFORE_FOOD" | "AFTER_FOOD" | "BEDTIME"
+export type CustomRegimenFrequency = 1 | 2 | 3
+export type CustomRegimenDose = 0.5 | 1 | 2
+export interface CustomRegimen {
+  route: CustomRegimenRoute
+  timing: CustomRegimenTiming
+  frequencyPerDay: CustomRegimenFrequency
+  doseUnits: CustomRegimenDose
+}
 export interface Template {
   templateId: TemplateId
   version: 1
@@ -69,6 +79,7 @@ export interface Template {
   wardHelpline?: string
   followUpWindow?: BilingualNote
   requiresShowMeCheck?: boolean
+  customRegimen?: CustomRegimen
 }
 export type DischargeCard = Template
 export interface ScriptTurn {
@@ -107,6 +118,7 @@ export interface ParseInput {
   stage: Stage
   raw: string
   quality: Quality
+  templateOverride?: Template
 }
 export interface ParseResult {
   outcome: Outcome

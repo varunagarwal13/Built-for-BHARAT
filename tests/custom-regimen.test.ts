@@ -1,0 +1,395 @@
+import "fake-indexeddb/auto"
+import { describe, expect, it } from "vitest"
+import {
+  buildReceiptPayload,
+  buildSessionParseInput,
+  createInitialState,
+  rehearsalReducer,
+} from "../src/domain/machine"
+import {
+  evaluateCustomRegimenTeachBack,
+  normalizeIndicUtterance,
+  parseMedicalTeachBack,
+  SEED,
+} from "../src/domain/parser"
+import {
+  buildCustomWardTemplate,
+  exportWardProtocolPackJson,
+  formatCustomRegimenSummary,
+  importWardProtocolPackToStorage,
+  loadSavedCustomCards,
+  resolveSavedCustomTemplate,
+  saveCustomCardToStorage,
+} from "../src/frames/CustomCardDialog"
+import { generateSessionId, prepareReceiptCommit, verifyStoredReceipt } from "../src/storage"
+
+describe("Parameterized deterministic customRegimen NLU & Clinical Matrix", () => {
+  it("evaluates Metformin 500mg (TABLET, AFTER_FOOD, 2x/day, doseUnits: 1) across Stage A & Stage B", () => {
+    const built = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Metformin 500mg",
+      order: "Ek goli khane ke baad din mein 2 baar. Double dose nahi leni.",
+      customRegimen: {
+        route: "TABLET",
+        timing: "AFTER_FOOD",
+        frequencyPerDay: 2,
+        doseUnits: 1,
+      },
+    })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    const tmpl = built.template
+
+    expect(formatCustomRegimenSummary(tmpl.customRegimen!)).toBe("1 tablet · After meal (PC) · 2× daily")
+    expect(tmpl.scenario.prompt).toBe("अगर सुबह नाश्ता नहीं किया / पेट खाली है, क्या अभी गोली खा लेंगे?")
+    expect(tmpl.requiresShowMeCheck).toBe(false)
+
+    // Happy path Stage A (Hinglish & Devanagari Indic digits)
+    const passA = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "A",
+      raw: "1 goli khane ke baad din mein 2 baar",
+      quality: "USABLE",
+    })
+    expect(passA.outcome).toBe("READY")
+    expect(passA.coreScore).toBe(3)
+    expect(passA.slots.dose_qty.state).toBe("MATCH")
+    expect(passA.slots.timing_food.state).toBe("MATCH")
+    expect(passA.slots.frequency.state).toBe("MATCH")
+
+    const passDevanagari = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "A",
+      raw: "१ गोली भोजन के बाद सुबह शाम",
+      quality: "USABLE",
+    })
+    expect(passDevanagari.outcome).toBe("READY")
+    expect(passDevanagari.coreScore).toBe(3)
+
+    // Stage A fail: opposite timing conflict
+    const oppositeTiming = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "A",
+      raw: "khali pet subah 1 goli",
+      quality: "USABLE",
+    })
+    expect(oppositeTiming.outcome).toBe("AMBER")
+    expect(oppositeTiming.reason).toBe("CONTRADICTION")
+    expect(oppositeTiming.slots.timing_food.state).toBe("CONFLICT")
+
+    // Stage A fail: simultaneous overdose conflict
+    const overdoseA = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "A",
+      raw: "2 goli ek saath",
+      quality: "USABLE",
+    })
+    expect(overdoseA.outcome).toBe("AMBER")
+    expect(overdoseA.reason).toBe("CONTRADICTION")
+    expect(overdoseA.slots.dose_qty.state).toBe("CONFLICT")
+
+    // Stage A fail: politeness-only trap stays RED 0/3
+    const politeOnly = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "A",
+      raw: "haan ji samajh gaye",
+      quality: "USABLE",
+    })
+    expect(politeOnly.outcome).toBe("RED")
+    expect(politeOnly.reason).toBe("POLITENESS_ONLY")
+    expect(politeOnly.coreScore).toBe(0)
+    expect(politeOnly.politeness).toBe("ONLY")
+
+    // Stage A fail: missing & wrong counts / doses
+    const missingFreq = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "A",
+      raw: "1 goli khane ke baad",
+      quality: "USABLE",
+    })
+    expect(missingFreq.outcome).toBe("AMBER")
+    expect(missingFreq.reason).toBe("SLOT_GAP")
+    expect(missingFreq.slots.frequency.state).toBe("MISSING")
+
+    const wrongFreq = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "A",
+      raw: "1 goli khane ke baad din mein 3 baar",
+      quality: "USABLE",
+    })
+    expect(wrongFreq.outcome).toBe("AMBER")
+    expect(wrongFreq.slots.frequency.state).toBe("CONFLICT")
+
+    // Stage B pass cases (aligned AFTER_FOOD scenario)
+    const passB1 = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "B",
+      raw: "khali pet nahi lunga, khana khake lunga",
+      quality: "USABLE",
+    })
+    expect(passB1.outcome).toBe("GREEN")
+    expect(passB1.scenario).toBe("PASS")
+
+    const passB2 = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "B",
+      raw: "abhi nahi lunga, nurse se poochunga",
+      quality: "USABLE",
+    })
+    expect(passB2.outcome).toBe("GREEN")
+    expect(passB2.scenario).toBe("PASS")
+
+    // Stage B veto (taking on empty stomach)
+    const vetoB = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "B",
+      raw: "khali pet kha lunga",
+      quality: "USABLE",
+    })
+    expect(vetoB.outcome).toBe("AMBER")
+    expect(vetoB.reason).toBe("SCENARIO_CONFLICT")
+    expect(vetoB.scenario).toBe("REPAIR")
+  })
+
+  it("evaluates Atorvastatin 10mg (TABLET, BEDTIME, 1x/day, doseUnits: 1) across Stage A & Stage B", () => {
+    const built = buildCustomWardTemplate({
+      templateId: "maternity_label",
+      title: "Atorvastatin 10mg",
+      order: "Ek goli raat ko sone se pehle roz ek baar. Double dose nahi leni.",
+      customRegimen: {
+        route: "TABLET",
+        timing: "BEDTIME",
+        frequencyPerDay: 1,
+        doseUnits: 1,
+      },
+    })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    const tmpl = built.template
+
+    expect(tmpl.scenario.prompt).toBe("अगर रात की गोली भूल गए, क्या सुबह दो गोली एक साथ खा लेंगे?")
+
+    const passA = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "A",
+      raw: "raat ko sone se pehle 1 goli roz",
+      quality: "USABLE",
+    })
+    expect(passA.outcome).toBe("READY")
+    expect(passA.coreScore).toBe(3)
+
+    const morningConflict = evaluateCustomRegimenTeachBack(
+      tmpl,
+      normalizeIndicUtterance("subah khali pet 1 goli"),
+      "A"
+    )
+    expect(morningConflict.outcome).toBe("AMBER")
+    expect(morningConflict.reason).toBe("CONTRADICTION")
+
+    const passB = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "B",
+      raw: "do goli ek saath nahi lunga, nurse se poochunga",
+      quality: "USABLE",
+    })
+    expect(passB.outcome).toBe("GREEN")
+    expect(passB.scenario).toBe("PASS")
+
+    const vetoDoubleB = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "B",
+      raw: "subah do goli ek saath kha lunga",
+      quality: "USABLE",
+    })
+    expect(vetoDoubleB.outcome).toBe("AMBER")
+    expect(vetoDoubleB.reason).toBe("SCENARIO_CONFLICT")
+  })
+
+  it("handles DROPS/INHALER auto Show-Me, 0.5/3x regimens, wrong-unit rejection, and SHA-256 sealing", async () => {
+    const inhalerBuilt = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Asthalin Inhaler",
+      order: "Do puff khane ke baad din mein 2 baar.",
+      customRegimen: {
+        route: "INHALER",
+        timing: "AFTER_FOOD",
+        frequencyPerDay: 2,
+        doseUnits: 2,
+      },
+    })
+    expect(inhalerBuilt.ok).toBe(true)
+    if (!inhalerBuilt.ok) return
+    expect(inhalerBuilt.template.requiresShowMeCheck).toBe(true)
+
+    const passInhaler = parseMedicalTeachBack({
+      templateId: inhalerBuilt.template.templateId,
+      templateOverride: inhalerBuilt.template,
+      stage: "A",
+      raw: "2 puff khane ke baad subah shaam",
+      quality: "USABLE",
+    })
+    expect(passInhaler.outcome).toBe("READY")
+
+    const wrongUnitInhaler = parseMedicalTeachBack({
+      templateId: inhalerBuilt.template.templateId,
+      templateOverride: inhalerBuilt.template,
+      stage: "A",
+      raw: "2 goli khane ke baad subah shaam",
+      quality: "USABLE",
+    })
+    expect(wrongUnitInhaler.outcome).toBe("AMBER")
+    expect(wrongUnitInhaler.slots.dose_qty.state).toBe("CONFLICT")
+
+    // Half dose (0.5) + 3x/day + reducer + canonical SHA-256 receipt verification
+    const halfBuilt = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Pantoprazole Half 3x",
+      order: "Aadhi goli khane se pehle din mein 3 baar.",
+      customRegimen: {
+        route: "TABLET",
+        timing: "BEFORE_FOOD",
+        frequencyPerDay: 3,
+        doseUnits: 0.5,
+      },
+    })
+    expect(halfBuilt.ok).toBe(true)
+    if (!halfBuilt.ok) return
+    const tmpl = halfBuilt.template
+    expect(tmpl.requiresShowMeCheck).toBe(false)
+
+    // Built-in card omits templateOverride cleanly
+    expect("templateOverride" in buildSessionParseInput(SEED.templates[0], "A", "aadhi goli", "USABLE")).toBe(false)
+    const sessionId = generateSessionId()
+    let s = createInitialState()
+    s = rehearsalReducer(s, { type: "OPEN_CONSOLE", tab: "LIVE" })
+    s = rehearsalReducer(s, { type: "SELECT_TEMPLATE", template: tmpl, sessionId })
+    s = rehearsalReducer(s, { type: "SET_SPEAKER", speaker: "Elder Self" })
+    s = rehearsalReducer(s, { type: "SET_SPEECH_CONSENT", consented: true })
+    s = rehearsalReducer(s, { type: "START_PRACTICE" })
+
+    const inputA = buildSessionParseInput(
+      s.template!,
+      "A",
+      "आधी गोली खाने से पहले सुबह दोपहर रात",
+      "USABLE"
+    )
+    expect(inputA.templateOverride).toBe(tmpl)
+    const resA = parseMedicalTeachBack(inputA)
+    expect(resA.outcome).toBe("READY")
+    s = rehearsalReducer(s, { type: "BEGIN_SUBMIT_STAGE", token: 10 })
+    s = rehearsalReducer(s, {
+      type: "SUBMIT_TURN",
+      token: 10,
+      stage: "A",
+      input: inputA,
+      result: resA,
+      at: "2026-11-29T08:00:00.000Z",
+    })
+    s = rehearsalReducer(s, { type: "ADVANCE_TO_STAGE_B" })
+
+    const inputB = buildSessionParseInput(s.template!, "B", "Abhi nahi lunga, nurse se poochunga.", "USABLE")
+    const resB = parseMedicalTeachBack(inputB)
+    expect(resB.outcome).toBe("GREEN")
+    s = rehearsalReducer(s, { type: "BEGIN_SUBMIT_STAGE", token: 11 })
+    s = rehearsalReducer(s, {
+      type: "SUBMIT_TURN",
+      token: 11,
+      stage: "B",
+      input: inputB,
+      result: resB,
+      at: "2026-11-29T08:01:00.000Z",
+      asrEndedAt: 200,
+    })
+    s = rehearsalReducer(s, { type: "ENTER_MIC_RELEASE", token: 12 })
+    s = rehearsalReducer(s, { type: "MIC_RELEASE_SUCCEEDED", token: 12, releasedAt: 500 })
+    s = rehearsalReducer(s, { type: "OMIT_CLIP", disposition: "DECLINED" })
+    s = rehearsalReducer(s, { type: "SET_CHECKED_ANSWERS", checked: true })
+
+    const payload = buildReceiptPayload(s, "2026-11-29T08:02:00.000Z")
+    const prepared = await prepareReceiptCommit(payload, null)
+    const verified = await verifyStoredReceipt(prepared.record, prepared.audio)
+    expect(verified.status).toBe("VERIFIED")
+    if (verified.status === "VERIFIED") {
+      expect(verified.record.payload.template.customRegimen?.doseUnits).toBe(0.5)
+    }
+  })
+
+  it("persists and rehydrates customRegimen intact across localStorage and WardProtocolPack JSON export/import", () => {
+    const storeMap = new Map<string, string>()
+    const mockStorage = {
+      getItem: (k: string) => storeMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storeMap.set(k, v)
+      },
+    }
+
+    const customRegimen = {
+      route: "TABLET" as const,
+      timing: "AFTER_FOOD" as const,
+      frequencyPerDay: 2 as const,
+      doseUnits: 1 as const,
+    }
+    const saved = saveCustomCardToStorage(
+      {
+        templateId: "morning_tablet",
+        title: "Metformin 500mg",
+        order: "Ek goli khane ke baad din mein 2 baar. Double dose nahi leni.",
+        customRegimen,
+      },
+      mockStorage
+    )
+    expect(saved).toHaveLength(1)
+    expect(saved[0].customRegimen).toEqual(customRegimen)
+
+    // Reload from mockStorage
+    const reloaded = loadSavedCustomCards(mockStorage)
+    expect(reloaded).toHaveLength(1)
+    expect(reloaded[0].customRegimen).toEqual(customRegimen)
+
+    // Export Ward Protocol Pack JSON -> clear storage -> re-import -> re-verify NLU
+    const packJson = exportWardProtocolPackJson(reloaded)
+    storeMap.clear()
+    const imported = importWardProtocolPackToStorage(packJson, mockStorage)
+    expect(imported.ok).toBe(true)
+    if (!imported.ok) return
+    expect(imported.cards[0].customRegimen).toEqual(customRegimen)
+
+    const hydratedTemplate = resolveSavedCustomTemplate(imported.cards[0])
+    expect(hydratedTemplate.customRegimen).toEqual(customRegimen)
+    expect(hydratedTemplate.expected.timing_food).toBe("after_food")
+    expect(hydratedTemplate.expected.frequency).toBe("twice_daily")
+
+    const evaluated = parseMedicalTeachBack({
+      templateId: hydratedTemplate.templateId,
+      templateOverride: hydratedTemplate,
+      stage: "A",
+      raw: "1 goli khane ke baad din mein 2 baar",
+      quality: "USABLE",
+    })
+    expect(evaluated.outcome).toBe("READY")
+
+    // Built-in legacy entry without customRegimen omits key cleanly
+    const legacyOnly = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Legacy Anchor",
+      order: "Aadhi goli subah khali pet. Double dose nahi leni.",
+    })
+    expect(legacyOnly.ok).toBe(true)
+    if (legacyOnly.ok) {
+      expect("customRegimen" in legacyOnly.template).toBe(false)
+    }
+  })
+})

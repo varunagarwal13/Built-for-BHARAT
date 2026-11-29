@@ -12,6 +12,7 @@ import type {
   ParseResult,
   Preset,
   PresetId,
+  Quality,
   ReceiptKind,
   ReceiptPayload,
   Repair,
@@ -55,6 +56,29 @@ const HEX32_RE = /^[0-9a-f]{32}$/
 
 export function isLegalFrameState(frame: FrameId, voiceState: VoiceState): boolean {
   return LEGAL_FRAME_STATES[frame].includes(voiceState)
+}
+
+/** Build a ParseInput scoped to the active session template (attaching templateOverride for customRegimen cards). */
+export function buildSessionParseInput(
+  template: Template,
+  stage: Stage,
+  raw: string,
+  quality: Quality
+): ParseInput {
+  return template.customRegimen
+    ? {
+        templateId: template.templateId,
+        stage,
+        raw,
+        quality,
+        templateOverride: template,
+      }
+    : {
+        templateId: template.templateId,
+        stage,
+        raw,
+        quality,
+      }
 }
 
 export interface DraftClip {
@@ -148,6 +172,7 @@ export type RehearsalAction =
       type: "ASR_SEGMENT_ENDED"
       token: number
       finalsText: string
+      preservedText?: string
       endedAt?: number
       error?: string
     }
@@ -846,9 +871,10 @@ export function rehearsalReducer(
     case "ASR_SEGMENT_ENDED": {
       if (state.voiceState !== "a_listening" && state.voiceState !== "b_listening") return state
       if (state.activeInputToken !== action.token) return state
-      const trimmed = action.finalsText.trim()
-      const nextSegments =
-        !action.error && trimmed ? [...state.pausedSegments, trimmed] : state.pausedSegments
+      const preserved = (action.preservedText ?? action.finalsText).trim()
+      const nextSegments = preserved
+        ? [...state.pausedSegments, preserved]
+        : state.pausedSegments
       return {
         ...state,
         voiceState: state.voiceState === "a_listening" ? "a_ready" : "b_ready",

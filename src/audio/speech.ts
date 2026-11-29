@@ -146,6 +146,10 @@ export class SegmentAccumulator {
       .join(" ")
   }
 
+  getCombinedPreservedText(): string {
+    return [this.getJoinedFinals(), this.interimText.trim()].filter(Boolean).join(" ").trim()
+  }
+
   hasAnyDisagreement(): boolean {
     for (const k of this.orderedKeys) {
       if (this.segments.get(k)?.disagrees) return true

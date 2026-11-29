@@ -272,6 +272,59 @@ Also commit a .dockerignore excluding node_modules, dist, .git, .env, .env.*, te
 
 **Air-gapped start.** A first build needs cached or downloadable base images and npm dependencies. On a connected machine build for the judge's OS/CPU architecture, run `docker image save -o discharge-teachback.tar discharge-teachback:1` and transfer the saved image and compose file. Run `docker image load -i discharge-teachback.tar` then `docker compose up --no-build --pull never`. Keep the container reachable from the browser and disconnect WAN. Exercise all five bundled presets with both a local voice and synthesis disabled. This covers an offline judge without implying a cold registry build or live vendor ASR works offline. [Docker image save](https://docs.docker.com/reference/cli/docker/image/save/)
 
+## State Machine & Clinical Exit Paths
+
+Implemented in [`src/domain/machine.ts`](../src/domain/machine.ts) with a single pure reducer covering `LIVE`, `EVALUATOR`, and `ASSISTED` flows:
+
+| Frame | Legal `VoiceState` values | Key Clinical Invariants & Exit Paths |
+|---|---|---|
+| `F1`–`F3` | `"setup"` | Card selection (`F2`), observed speaker & locale confirmation + online Web Speech disclosure (`F3`). Live rehearsal requires `SpeechRecognition` + secure context (`HTTPS` / `localhost`); direct `Nurse help` (`ENTER_NURSE_HELP`) is available from `F3`. |
+| `F4` (Stage A) | `"a_ready" \| "a_listening" \| "a_review" \| "a_repair"` | Courtesy-only responses (`POLITENESS_ONLY`) score `RED 0/3` and cannot advance to `F5`. Up to `MAX_REPAIR_CYCLES = 2` repairs are allowed; a failed 3rd attempt routes automatically via `transitionToAssisted` to `F6` (`assisted_review`), never `GREEN`. `"Nurse help"` and `"Choose another card"` are always accessible. |
+| `F5` (Stage B + WAV) | `"b_ready" \| "b_listening" \| "b_review" \| "mic_release" \| "clip_ready" \| "clip_recording" \| "clip_encoding" \| "clip_review"` | Stage B requires an independent scenario pass (`GREEN`); veto actions override `ASK_NURSE`. Exceeding `MAX_REPAIR_CYCLES = 2` transitions automatically to `F6` `assisted_review`. Optional `5.000 s` WAV clip requires hardware release barrier; users may omit clip (`DECLINED` / `DEVICE_UNAVAILABLE`). |
+| `F6` (Clinical Review) | `"nurse_review" \| "assisted_review" \| "committing"` | Nurse review requires explicit answer confirmation, end-to-end WAV playback check if `clipDisposition === "ATTACHED"`, `lamaRisksExplained: true` when `dischargeType === "LAMA"` (NABH ACC-13), and AHRQ `Show-Me` status (`OBSERVED_SAFE \| CORRECTED_AT_BEDSIDE \| CAREGIVER_DEMO`) when `template.requiresShowMeCheck === true`. Assisted exit commits unverified `ASSISTED_FOLLOWUP` (`kind`, `acceptedA: null`, `acceptedB: null`, `role: "COUNSELOR"`). |
+| `F7` (Sealed Receipt) | `"closed"` | Displays canonical SHA-256 verification, re-verification (`Verify again`), JSON envelope download, optional WAV download/playback, and client-side `1080×1350` PNG Family Card export (`canExportFamilyCard` blocks non-verified receipts). |
+
+## 3-Layer Indic NLU & Parameterized Regimen Engine
+
+Implemented purely and synchronously in [`src/domain/parser.ts`](../src/domain/parser.ts) (`parseMedicalTeachBack(input: ParseInput): ParseResult`, input clamped at `MAX_PARSER_INPUT_CHARS = 2000`, zero DOM/network/timer access):
+
+1. **Layer 1 & 2 (`normalizeIndicUtterance` / `foldIndicOrthography`):** Applies Unicode `NFC`, strips zero-width joiners (`\u200C`, `\u200D`), maps Devanagari digits `०–९` -> `0–9`, maps purna viram (`।`/`॥`) -> `.` and curly quotes (`‘’`/`“”`) -> ASCII `'`/`"`, removes nukta combining marks/mappings, folds chandrabindu (`\u0901`) -> anusvara (`\u0902`), folds `½` -> `0.5` / `¼` -> `0.25`, and applies whitelisted Hinglish/Devanagari gender-verb parity (`CANONICAL_TOKEN_MAP`) without mutating raw UTF-16 evidence spans.
+2. **Layer 3 (Clause Grammar & Clinical Safety Guards):** Evaluates `±3`-token clause negation scope (`resolveNegationAndScope`), flags double-negations/hedges/questions/reported speech/OR-disjunctions as `AMBIGUITY` (`AMBER`), catches overdose tuples (`dono ek saath`, `ek saath`, `double dose`, `ek hi baar mein`), and protects clinician-escalation boundaries (`isClinicianAddressClause`).
+3. **Parameterized `customRegimen` Engine (`evaluateCustomRegimenTeachBack`):** When `templateOverride?.customRegimen` is supplied, validates `{ route: "TABLET" | "DROPS" | "INHALER", timing: "BEFORE_FOOD" | "AFTER_FOOD" | "BEDTIME", frequencyPerDay: 1 | 2 | 3, doseUnits: 0.5 | 1 | 2 }` deterministically—consuming daily frequency phrases prior to dose scanning so frequency counts cannot collide with dose quantities, enforcing opposite-timing rejection and overdose guards, and pairing aligned Stage B scenarios with zero LLM calls.
+4. **Adding New Indian Language Packs:** Supply a 60-lexeme `Seed` bundle validated by `validateSeed()` (enforcing zero post-normalization alias collisions across all lexemes), extend `foldIndicOrthography` / `CANONICAL_TOKEN_MAP` with whole-token orthographic equivalents (no fuzzy/Levenshtein matching), and add Stage A/B fixture vectors.
+
+## External Interop Schemas
+
+### 1. Canonical SHA-256 `ReceiptPayload` & `SessionRecord`
+Defined in [`src/domain/contracts.ts`](../src/domain/contracts.ts), [`src/storage/hash.ts`](../src/storage/hash.ts), and [`src/storage/receipts.ts`](../src/storage/receipts.ts):
+- **Envelope:** `{ sessionId (32 hex), createdAt (UTC ISO-Z), templateId ("morning_tablet" | "eye_drop" | "maternity_label"), kind ("LIVE_REHEARSAL" | "EVALUATOR_DEMO" | "ASSISTED_FOLLOWUP"), payload: ReceiptPayload, sha256 (64 hex) }`.
+- **`ReceiptPayload` optional/audit fields:** Includes `turns`, `repairs`, `acceptedA`, `acceptedB`, `clipDisposition`, `clip`, `review`, optional `dischargeType`, `lamaRisksExplained`, `showMeStatus`, `cardSnapshot`, and `template.customRegimen` (optional keys omitted when `undefined` for backward byte compatibility).
+- **Canonicalization & Independent Verification:** `canonicalJSON` recursively sorts object keys by UTF-16 code units, preserves array order, and serializes finite numbers (`Number.isFinite`, normalizing `-0` -> `0`, allowing `0.5` tablet doses while rejecting `NaN`/`Infinity`). `sha256Hex` uses Web Crypto `crypto.subtle.digest` with automatic pure-TS NIST `sha256Portable` fallback on non-HTTPS LAN origins. Verify independently by canonicalizing `record.payload`, hashing UTF-8 bytes with SHA-256, matching `record.sha256`, checking `record.sessionId`/`createdAt`/`templateId`/`kind` against `payload`, and verifying any attached WAV Blob against `clip.sha256` + `byteLength` + 44-byte RIFF header.
+
+### 2. Offline Ward Protocol Pack (`.json` · `samajh-ward-pack-v1`)
+Defined in [`src/frames/CustomCardDialog.tsx`](../src/frames/CustomCardDialog.tsx):
+- **Schema:** `{ schema: "samajh-ward-pack-v1", exportedAt: string, cards: SavedCustomCardEntry[] }` (`templateId`, `title` `3–60`, `order` `10–180`, optional `titleHi` `<= 60`, `medicationChange`, `stoppedMedicineNote` `<= 100`, `redFlagWarning` `<= 120`, `followUpWindow` `<= 60`, `wardHelpline` `<= 40`, `requiresShowMeCheck`, `customRegimen`).
+- **Validation Limits:** File picker rejects non-`.json` files and files `> 256 KB` (`MAX_WARD_PACK_BYTES = 262144`) pre-parse; packs are capped at `25` cards (`MAX_WARD_PACK_CARDS`), stripped of ASCII control chars, deduplicated cleanly, and stripped of internal `fromPack` flags on export.
+
+### 3. Ward Shift Audit CSV (`src/storage/exports.ts`)
+- **Format:** UTF-8 with BOM (`\uFEFF`), RFC-4180 quoting, and `sanitizeCsvFormulaCell` neutralizing leading `[=+\-@\t\r]` / trimmed `[=+\-@]` prefixes with `'`.
+- **Columns (`WARD_AUDIT_HEADERS`, 13 columns):** `receiptId,sealedAt,cardId,cardTitle,dischargeType,lamaRisksExplained,outcome,politenessTrapCaught,repairCycles,showMeStatus,elapsedSeconds,sha256Prefix,integrityStatus`.
+- **Metrics & Tamper Isolation:** `elapsedSeconds = Math.max(0, Math.round((Date.parse(createdAt) - Date.parse(turns[0].at)) / 1000))`. Final row (`SHIFT_SUMMARY`, 13 columns padded) reports `Total Discharges`, `First-Pass Green %`, `Politeness Catches`, `LAMA Count`, and `Median Elapsed Seconds`; records failing `verifyReceiptSync` emit `TAMPERED` / `TAMPERED_UNVERIFIABLE` and are excluded from verified KPI numerators (`firstPassGreenPct`, `politenessCatches`, `lamaCount`).
+
+### 4. Wispr Flow Bulk Import CSV (`wispr-flow-import.csv`)
+- **Format (`buildWisprFlowImportCsv`):** Headerless, **no UTF-8 BOM**, strictly `1` column per row (`60` preferred Roman clinical terms from `SEED.lexicon`, newline-terminated). Companion exports in [`DictionaryDialog`](../src/frames/Dialogs.tsx) provide `wispr-medical-dictionary-d1.csv` (`id,roman,devanagari,aliases` with pipe-joined aliases) and `wispr-medical-dictionary-d1.txt`.
+
+## Resilience & Fallback Matrix
+
+| Failure Mode | Trigger | Deterministic Safe Behavior |
+|---|---|---|
+| Live ASR outage / hung stop | `SpeechRecognition` `network` / `not-allowed` / `aborted` / >`1,200 ms` stop hang | `STOP_WATCHDOG_MS = 1200` + `ERROR_END_WATCHDOG_MS = 450`; preserves partial finals/interim text (`getCombinedPreservedText()`) into editable `#f4-fallback-transcript` (`F4`) for Wispr Flow or manual submit. |
+| Earcon overlap or silent 5s WAV | Rapid `Prepare reminder` tap during `SLOT_RESULT`, or `peakRms < 0.004` | `confirmHardwareRelease()` & `handlePrepareReminder()` cancel active `OUTPUT` first; `SILENCE_PEAK_RMS_THRESHOLD = 0.004` rejects silent takes with explicit retake or omit-clip option. |
+| IndexedDB blocked or quota exceeded | Private browsing `SecurityError` / `QuotaExceededError` | Falls back to WeakMap-scoped session receipt store (`receipts.ts`); never blocks `F6 -> F7`, surfaces 1-line notice to download JSON/PNG before closing tab. |
+| Air-gapped HTTP LAN (`!crypto.subtle`) | Non-localhost HTTP origin | `sha256Hex` seamlessly falls back to pure-TS NIST `sha256Portable` (bit-for-bit parity). |
+| Offline PNG font stall / `toBlob` null | Hung `document.fonts.ready` or headless null blob | `FONT_READY_TIMEOUT_MS = 1500` race continues canvas render cleanly; `dataUrlToPngBlob` recovers from `canvas.toBlob(null)`. |
+| Mid-session deep-link reload / double click | Direct reload on `/prepare`, `/teach-back`, `/review`, `/receipt/bad`, rapid seal tap | Unknown/draft routes redirect safely to `/console` (`F2`); `sealingInFlightRef` serializes `Approve & Seal` & follow-up commits idempotently. |
+
 ## Reference checks performed
 
 The four TypeScript reference blocks in this file and the File 4 domain declarations compiled with strict TypeScript and an ES2022/DOM target. The full JSON seed type-checked against Seed. Native and portable SHA-256 matched an independent implementation on 20 inputs, including Unicode, padding boundaries, WAV-sized bytes and one million “a” characters. A browser test on a locally intercepted insecure HTTP origin confirmed that subtle was absent and the fallback produced the known “abc” digest. Concurrent release requests stopped a mock recognition run once. Missing end rejected the handoff.

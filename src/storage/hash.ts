@@ -3,7 +3,9 @@ export function canonicalJSON(value: unknown): string {
   if (value === null || typeof value === "boolean" || typeof value === "string") {
     return JSON.stringify(value)
   }
-  if (typeof value === "number" && Number.isSafeInteger(value)) return JSON.stringify(value)
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return JSON.stringify(Object.is(value, -0) ? 0 : value)
+  }
   if (Array.isArray(value)) return "[" + Array.from(value, canonicalJSON).join(",") + "]"
   if (typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype) {
     const obj = value as Record<string, unknown>
