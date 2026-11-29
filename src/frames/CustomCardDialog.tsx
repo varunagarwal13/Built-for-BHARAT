@@ -495,6 +495,32 @@ export function resolveSavedCustomTemplate(entry: SavedCustomCardEntry): Templat
   }
 }
 
+export const ORDER_MISMATCH_ERROR = "This instruction differs from the selected rehearsal protocol."
+export const MISMATCHED_CARD_STATUS = "Scored rehearsal unavailable"
+
+/** Normalize only Unicode NFC, outer whitespace, and consecutive whitespace for exact wording comparison. */
+export function normalizeProtocolInstruction(raw: string): string {
+  return raw.normalize("NFC").trim().replace(/\s+/g, " ")
+}
+
+/** Resolve the single canonical protocol instruction for a structured regimen or base protocol template. */
+export function getCanonicalProtocolOrder(
+  template: Pick<Template, "templateId" | "customRegimen">
+): string {
+  if (template.customRegimen) {
+    return buildDefaultRegimenOrder(template.customRegimen)
+  }
+  return getProtocolBaseTemplate(template.templateId).order
+}
+
+/** Verify displayed template.order matches the canonical instruction for its scoring protocol. */
+export function isCustomOrderConsistentWithProtocol(template: Template): boolean {
+  return (
+    normalizeProtocolInstruction(template.order) ===
+    normalizeProtocolInstruction(getCanonicalProtocolOrder(template))
+  )
+}
+
 let defaultSessionFallbackCards: SavedCustomCardEntry[] = []
 let defaultSessionFallbackActive = false
 const failedStorageInstances = new WeakSet<object>()
@@ -926,6 +952,7 @@ export function CustomCardDialog({
   const [orderDirty, setOrderDirty] = useState(false)
   const [nabhDirty, setNabhDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [orderMismatch, setOrderMismatch] = useState(false)
   const titleInputRef = useRef<HTMLInputElement | null>(null)
   const orderInputRef = useRef<HTMLTextAreaElement | null>(null)
 
@@ -972,6 +999,7 @@ export function CustomCardDialog({
     setOrderDirty(false)
     setNabhDirty(false)
     setError(null)
+    setOrderMismatch(false)
   }, [open])
 
   const activeBase = getProtocolBaseTemplate(protocolId)
@@ -989,6 +1017,7 @@ export function CustomCardDialog({
     setUseCustomRegimen(false)
     syncRegimenDefaultsForProtocol(nextId)
     setError(null)
+    setOrderMismatch(false)
     if (!orderDirty || order.trim().length === 0 || order === activeBase.order) {
       setOrder(nextBase.order)
       setOrderDirty(false)
@@ -1017,6 +1046,19 @@ export function CustomCardDialog({
       setOrder(buildDefaultRegimenOrder(next))
     }
     setError(null)
+    setOrderMismatch(false)
+  }
+
+  const handleUseProtocolWording = () => {
+    const canonicalOrder = getCanonicalProtocolOrder({
+      templateId: protocolId,
+      ...(useCustomRegimen ? { customRegimen: currentRegimen } : {}),
+    })
+    setOrder(canonicalOrder)
+    setOrderDirty(false)
+    setOrderMismatch(false)
+    setError(null)
+    orderInputRef.current?.focus()
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1043,12 +1085,19 @@ export function CustomCardDialog({
     }
     const built = buildCustomWardTemplate(customInput)
     if (!built.ok) {
+      setOrderMismatch(false)
       setError(built.error)
       if (built.field === "title") {
         titleInputRef.current?.focus()
       } else {
         orderInputRef.current?.focus()
       }
+      return
+    }
+    if (!isCustomOrderConsistentWithProtocol(built.template)) {
+      setOrderMismatch(true)
+      setError(ORDER_MISMATCH_ERROR)
+      orderInputRef.current?.focus()
       return
     }
     const result = saveCustomCardToStorageWithStatus(customInput, undefined, existingCards)
@@ -1307,6 +1356,7 @@ export function CustomCardDialog({
                 setOrder(e.target.value)
                 setOrderDirty(true)
                 if (error) setError(null)
+                if (orderMismatch) setOrderMismatch(false)
               }}
               className="min-h-20 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
             />
@@ -1477,12 +1527,22 @@ export function CustomCardDialog({
           </fieldset>
 
           {error && (
-            <p
+            <div
               role="alert"
-              className="rounded-[var(--radius-inset)] border border-[#D8E2EF] border-l-4 border-l-[#DC2626] bg-[#F8FAFD] px-3.5 py-2.5 text-sm font-semibold text-[#07164D]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-inset)] border border-[#D8E2EF] border-l-4 border-l-[#DC2626] bg-[#F8FAFD] px-3.5 py-2.5 text-sm font-semibold text-[#07164D]"
             >
-              {error}
-            </p>
+              <p>{error}</p>
+              {orderMismatch && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleUseProtocolWording}
+                  className="min-h-11 border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                >
+                  Use protocol wording
+                </Button>
+              )}
+            </div>
           )}
 
           <DialogFooter className="flex flex-wrap justify-end gap-3 pt-1">

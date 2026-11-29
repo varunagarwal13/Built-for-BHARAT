@@ -10,7 +10,9 @@ import {
   CustomCardDialog,
   exportWardProtocolPackJson,
   importWardProtocolPackToStorage,
+  isCustomOrderConsistentWithProtocol,
   loadSavedCustomCardsWithStatus,
+  MISMATCHED_CARD_STATUS,
   removeCustomCardFromStorageWithStatus,
   resolveSavedCustomTemplate,
   resolveSelectionAfterCustomDelete,
@@ -331,11 +333,15 @@ export function Frame2Console({
 
             {savedCustomCards.map(card => {
               const customTemplate = resolveSavedCustomTemplate(card)
+              const orderConsistent = isCustomOrderConsistentWithProtocol(customTemplate)
               return (
                 <article
                   key={card.id}
                   data-custom-card-row="true"
-                  className="group grid grid-cols-1 items-center gap-3 bg-[#FFFFFF] px-4 py-3 transition-colors duration-[140ms] hover:bg-[#EEF4FF] sm:px-6 min-[960px]:grid-cols-[minmax(190px,1fr)_minmax(0,1.5fr)_minmax(180px,1fr)] min-[960px]:gap-x-4"
+                  className={cn(
+                    "group grid grid-cols-1 items-center gap-3 bg-[#FFFFFF] px-4 py-3 transition-colors duration-[140ms] sm:px-6 min-[960px]:grid-cols-[minmax(190px,1fr)_minmax(0,1.5fr)_minmax(180px,1fr)] min-[960px]:gap-x-4",
+                    orderConsistent && "hover:bg-[#EEF4FF]"
+                  )}
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <TemplateIcon templateId={customTemplate.templateId} />
@@ -346,20 +352,32 @@ export function Frame2Console({
                       <Button
                         type="button"
                         variant="ghost"
+                        disabled={!orderConsistent}
                         onClick={() => {
+                          if (!orderConsistent) return
                           setSelectedCustomCardId(card.id)
                           onSelectTemplate(customTemplate)
                         }}
-                        className="h-auto min-h-12 w-full justify-start p-0 text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-[#07164D] hover:bg-transparent hover:text-[#0E3AD9]"
+                        className={cn(
+                          "h-auto min-h-12 w-full justify-start p-0 text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-[#07164D] hover:bg-transparent",
+                          orderConsistent ? "hover:text-[#0E3AD9]" : "disabled:opacity-65"
+                        )}
                       >
                         <span className="inline-flex items-center gap-2">
                           <span>{customTemplate.title}</span>
-                          <ArrowRight
-                            aria-hidden="true"
-                            className="size-4 shrink-0 text-[#0E3AD9] transition-transform duration-[120ms] group-hover:translate-x-[2px]"
-                          />
+                          {orderConsistent && (
+                            <ArrowRight
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-[#0E3AD9] transition-transform duration-[120ms] group-hover:translate-x-[2px]"
+                            />
+                          )}
                         </span>
                       </Button>
+                      {!orderConsistent && (
+                        <p className="font-[family-name:var(--font-evidence)] text-xs font-semibold text-[#B91C1C]">
+                          {MISMATCHED_CARD_STATUS}
+                        </p>
+                      )}
                     </div>
                   </div>
 
