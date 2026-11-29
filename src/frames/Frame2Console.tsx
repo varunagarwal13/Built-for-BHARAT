@@ -1,10 +1,17 @@
 import { useRef, useState } from "react"
-import { Archive, ArrowLeft, ArrowRight, Droplets, FileCheck2, Mic, Pill, ShieldCheck } from "lucide-react"
+import { Archive, ArrowLeft, ArrowRight, Droplets, FileCheck2, Mic, Pill, Plus, ShieldCheck, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { Preset, Template, TemplateId } from "../domain/contracts"
 import { SEED } from "../domain/parser"
 import { cn } from "@/lib/utils"
 import { ClinicalStepper } from "./ClinicalStepper"
+import {
+  CustomCardDialog,
+  loadSavedCustomCards,
+  removeCustomCardFromStorage,
+  resolveSavedCustomTemplate,
+  type SavedCustomCardEntry,
+} from "./CustomCardDialog"
 import { SavedReceiptsDialog } from "./Dialogs"
 import { NurseMotionButton } from "./NurseMotionPrimitives"
 import { useReportShellFrame } from "./ShellContinuity"
@@ -78,6 +85,11 @@ export function Frame2Console({
 }) {
   const [receiptsOpen, setReceiptsOpen] = useState(false)
   const receiptsTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const [customDialogOpen, setCustomDialogOpen] = useState(false)
+  const customCardTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const [savedCustomCards, setSavedCustomCards] = useState<SavedCustomCardEntry[]>(() =>
+    loadSavedCustomCards()
+  )
   useReportShellFrame("F2")
 
   const handleReceiptsChange = (open: boolean) => {
@@ -85,6 +97,17 @@ export function Frame2Console({
     if (!open) {
       requestAnimationFrame(() => receiptsTriggerRef.current?.focus())
     }
+  }
+
+  const handleCustomDialogChange = (open: boolean) => {
+    setCustomDialogOpen(open)
+    if (!open) {
+      requestAnimationFrame(() => customCardTriggerRef.current?.focus())
+    }
+  }
+
+  const handleRemoveCustomCard = (id: string) => {
+    setSavedCustomCards(removeCustomCardFromStorage(id))
   }
 
   return (
@@ -231,6 +254,95 @@ export function Frame2Console({
                 </dl>
               </article>
             ))}
+
+            {savedCustomCards.map(card => {
+              const customTemplate = resolveSavedCustomTemplate(card)
+              return (
+                <article
+                  key={card.id}
+                  data-custom-card-row="true"
+                  className="group grid grid-cols-1 items-center gap-3 bg-[#FFFFFF] px-4 py-3 transition-colors duration-[140ms] hover:bg-[#EEF4FF] sm:px-6 min-[960px]:grid-cols-[minmax(190px,1fr)_minmax(0,1.5fr)_minmax(180px,1fr)] min-[960px]:gap-x-4"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <TemplateIcon templateId={customTemplate.templateId} />
+                    <div className="min-w-0 space-y-1">
+                      <span className="inline-flex items-center rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-2 py-0.5 font-[family-name:var(--font-evidence)] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#0E3AD9]">
+                        Custom
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => onSelectTemplate(customTemplate)}
+                        className="h-auto min-h-12 w-full justify-start p-0 text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-[#07164D] hover:bg-transparent hover:text-[#0E3AD9]"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <span>{customTemplate.title}</span>
+                          <ArrowRight
+                            aria-hidden="true"
+                            className="size-4 shrink-0 text-[#0E3AD9] transition-transform duration-[120ms] group-hover:translate-x-[2px]"
+                          />
+                        </span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  <p lang="hi-IN" className="min-w-0 nurse-body font-semibold text-[#07164D]">
+                    {customTemplate.order}
+                  </p>
+
+                  <div className="flex min-w-0 items-center justify-between gap-3 border-t border-[#D8E2EF] pt-2 min-[960px]:border-t-0 min-[960px]:pt-0">
+                    <dl className="min-w-0 flex-1 divide-y divide-[#D8E2EF] text-xs text-[#07164D]">
+                      <div className="flex items-center justify-between gap-2 py-1">
+                        <dt className="font-semibold text-[#07164D]/85">Dose</dt>
+                        <dd className="text-right font-semibold text-[#07164D]">
+                          {humanizeSummary(DOSE_SUMMARY_LABELS, customTemplate.expected.dose_qty)}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 py-1">
+                        <dt className="font-semibold text-[#07164D]/85">Timing</dt>
+                        <dd className="text-right font-semibold text-[#07164D]">
+                          {humanizeSummary(TIMING_SUMMARY_LABELS, customTemplate.expected.timing_food)}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 py-1">
+                        <dt className="font-semibold text-[#07164D]/85">Precaution</dt>
+                        <dd className="text-right font-semibold text-[#07164D]">
+                          {humanizeSummary(
+                            PRECAUTION_SUMMARY_LABELS,
+                            customTemplate.expected.prohibition_or_redflag
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-label={`Remove custom card ${customTemplate.title}`}
+                      onClick={() => handleRemoveCustomCard(card.id)}
+                      className="min-h-12 min-w-12 shrink-0 border-[#D8E2EF] bg-[#FFFFFF] px-3 text-[#07164D] hover:bg-[#EEF4FF]"
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </article>
+              )
+            })}
+
+            <div className="surface-context flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+              <p className="text-sm font-semibold text-[#07164D]">
+                Need a different ward instruction?
+              </p>
+              <NurseMotionButton
+                buttonRef={customCardTriggerRef}
+                type="button"
+                variant="outline"
+                onClick={() => setCustomDialogOpen(true)}
+                icon={<Plus className="size-4" />}
+                className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+              >
+                Create custom ward card
+              </NurseMotionButton>
+            </div>
           </section>
         ) : (
           <div className="space-y-6">
@@ -286,6 +398,13 @@ export function Frame2Console({
         open={receiptsOpen}
         onOpenChange={handleReceiptsChange}
         onSelectReceipt={onOpenReceipt}
+      />
+
+      <CustomCardDialog
+        open={customDialogOpen}
+        onOpenChange={handleCustomDialogChange}
+        onSelectTemplate={onSelectTemplate}
+        onCardsChanged={setSavedCustomCards}
       />
     </main>
   )

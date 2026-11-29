@@ -11,6 +11,16 @@ import {
   wrapCanvasText,
 } from "../src/lib/dischargeCardCanvas"
 import { inspectNegationScope } from "../src/lib/scopeInspector"
+import {
+  buildCustomWardTemplate,
+  CUSTOM_CARDS_STORAGE_KEY,
+  loadSavedCustomCards,
+  MAX_SAVED_CUSTOM_CARDS,
+  removeCustomCardFromStorage,
+  resolveSavedCustomTemplate,
+  saveCustomCardToStorage,
+} from "../src/frames/CustomCardDialog"
+import { prepareReceiptCommit, verifyStoredReceipt } from "../src/storage/receipts"
 
 function makeDummyRecord(kind: SessionRecord["kind"]): SessionRecord {
   const tmpl = SEED.templates[0]
@@ -160,6 +170,147 @@ describe("family discharge PNG card guards and layout helpers", () => {
     expect(longToken.length).toBeLessThanOrEqual(2)
     for (const line of longToken) {
       expect(monoMeasurer.measureText(line).width).toBeLessThanOrEqual(80)
+    }
+  })
+})
+
+describe("custom ward card creator helpers and receipt compatibility", () => {
+  it("validates title and Hindi/Hinglish instruction lengths and preserves safety protocol fields", () => {
+    const shortTitle = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "  ab ",
+      order: "Thyroid ki aadhi goli subah khali pet.",
+    })
+    expect(shortTitle).toEqual({
+      ok: false,
+      field: "title",
+      error: "Enter a ward card title (at least 3 characters).",
+    })
+
+    const shortOrder = buildCustomWardTemplate({
+      templateId: "eye_drop",
+      title: "Cataract Eye Drop",
+      order: "too short",
+    })
+    expect(shortOrder).toEqual({
+      ok: false,
+      field: "order",
+      error: "Enter a Hindi or Hinglish discharge instruction (at least 10 characters).",
+    })
+
+    const built = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "  Thyroid Morning Tablet  ",
+      order: "  Thyroid ki aadhi goli subah khali pet.\nDouble dose nahi leni. ",
+    })
+    expect(built.ok).toBe(true)
+    if (built.ok) {
+      const base = SEED.templates.find(t => t.templateId === "morning_tablet")!
+      expect(built.template.templateId).toBe("morning_tablet")
+      expect(built.template.version).toBe(1)
+      expect(built.template.title).toBe("Thyroid Morning Tablet")
+      expect(built.template.order).toBe("Thyroid ki aadhi goli subah khali pet. Double dose nahi leni.")
+      expect(built.template.expected).toEqual(base.expected)
+      expect(built.template.scenario).toEqual(base.scenario)
+    }
+  })
+
+  it("caps, deduplicates, safely parses, and removes saved custom cards in Storage", () => {
+    const map = new Map<string, string>()
+    const mockStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v)
+      },
+    }
+
+    map.set(CUSTOM_CARDS_STORAGE_KEY, "{broken json")
+    expect(loadSavedCustomCards(mockStorage)).toEqual([])
+
+    for (let i = 1; i <= 7; i++) {
+      saveCustomCardToStorage(
+        {
+          templateId: i % 2 === 0 ? "eye_drop" : "morning_tablet",
+          title: `Ward Card ${i}`,
+          order: `Custom Hindi order line number ${i} with enough length.`,
+        },
+        mockStorage
+      )
+    }
+
+    const loaded = loadSavedCustomCards(mockStorage)
+    expect(loaded).toHaveLength(MAX_SAVED_CUSTOM_CARDS)
+    expect(loaded[0].title).toBe("Ward Card 7")
+
+    const resolved = resolveSavedCustomTemplate(loaded[0])
+    expect(resolved.title).toBe("Ward Card 7")
+    expect(resolved.templateId).toBe(loaded[0].templateId)
+
+    const afterRemove = removeCustomCardFromStorage(loaded[0].id, mockStorage)
+    expect(afterRemove).toHaveLength(MAX_SAVED_CUSTOM_CARDS - 1)
+    expect(afterRemove.some(c => c.id === loaded[0].id)).toBe(false)
+  })
+
+  it("commits and verifies LIVE_REHEARSAL SessionRecord with a custom card title and order", async () => {
+    const built = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Thyroid Morning Tablet",
+      order: "Thyroid ki aadhi goli subah khali pet. Double dose nahi leni.",
+    })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+
+    const turnAInput = {
+      templateId: "morning_tablet",
+      stage: "A",
+      raw: "Aadhi goli subah khali pet. Double dose nahi loongi.",
+      quality: "USABLE",
+    } as const
+    const turnBInput = {
+      templateId: "morning_tablet",
+      stage: "B",
+      raw: "Abhi nahi loongi. Nurse se poochhungi.",
+      quality: "USABLE",
+    } as const
+
+    const baseRecord = makeDummyRecord("LIVE_REHEARSAL")
+    const customPayload = {
+      ...baseRecord.payload,
+      template: built.template,
+      turns: [
+        {
+          seq: 1,
+          revision: 1,
+          at: "2026-11-29T06:00:00.000Z",
+          source: "LIVE" as const,
+          speaker: "Elder Self" as const,
+          prompt: built.template.teachPrompt,
+          input: turnAInput,
+          result: parseMedicalTeachBack(turnAInput),
+        },
+        {
+          seq: 2,
+          revision: 1,
+          at: "2026-11-29T06:00:10.000Z",
+          source: "LIVE" as const,
+          speaker: "Elder Self" as const,
+          prompt: built.template.scenario.prompt,
+          input: turnBInput,
+          result: parseMedicalTeachBack(turnBInput),
+        },
+      ],
+      acceptedA: 1,
+      acceptedB: 2,
+    }
+
+    const prepared = await prepareReceiptCommit(customPayload, null)
+    const verified = await verifyStoredReceipt(prepared.record, prepared.audio)
+    expect(verified.status).toBe("VERIFIED")
+    if (verified.status === "VERIFIED") {
+      expect(verified.record.payload.template.title).toBe("Thyroid Morning Tablet")
+      expect(verified.record.payload.template.order).toBe(
+        "Thyroid ki aadhi goli subah khali pet. Double dose nahi leni."
+      )
     }
   })
 })
