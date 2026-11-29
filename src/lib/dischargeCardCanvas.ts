@@ -19,6 +19,22 @@ const TIMING_DISPLAY_LABELS: Record<string, string> = {
   "morning+empty_stomach": "Morning · Empty stomach",
   "morning+evening": "Morning & Evening",
   "night+after_food": "Night · After food",
+  after_food: "After food",
+  before_breakfast: "Before breakfast (empty stomach)",
+  "night+before_sleep": "At bedtime",
+}
+
+const ACTION_DISPLAY_LABELS: Record<string, string> = {
+  DECLINE_NOW: "Hold dose safely",
+  ASK_NURSE: "Ask nurse / doctor",
+  AVOID_DOUBLE_DOSE: "Never double missed dose",
+}
+
+/** Map internal Stage B action codes to plain family-facing labels for PNG rendering only. */
+export function formatFamilyCardActionLabels(actions: readonly string[]): string {
+  return actions
+    .map(a => (Object.hasOwn(ACTION_DISPLAY_LABELS, a) ? ACTION_DISPLAY_LABELS[a] : a))
+    .join(" · ")
 }
 
 const PRECAUTION_DISPLAY_LABELS: Record<string, string> = {
@@ -628,7 +644,7 @@ function renderCardToCanvas(record: SessionRecord): HTMLCanvasElement {
   drawWrappedLines(ctx, scenLines, scen.x + 22, scen.y + 36, 25)
 
   const scenResponse = acceptedBTurn
-    ? `Verified answer: “${acceptedBTurn.input.raw}” (${acceptedBTurn.result.actions.join(" + ")})`
+    ? `Verified answer: “${acceptedBTurn.input.raw}” (${formatFamilyCardActionLabels(acceptedBTurn.result.actions)})`
     : "Follow clinician review guidance before acting on this situation."
   ctx.fillStyle = "#0E3AD9"
   ctx.font = `600 16px ${SANS_STACK}`

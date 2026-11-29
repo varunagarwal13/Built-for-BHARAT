@@ -2592,9 +2592,58 @@ const CUSTOM_CLINICIAN_VERBS = new Set([
   "poochna", "poochhna", "poochunga", "पूछना", "पूछूंगा", "ask",
   "pakka", "पक्का", "confirm", "bataunga", "बताऊंगा", "dikhaunga", "दिखाऊंगा",
   "call", "phone", "फोन", "फ़ोन",
+  "talk", "consult", "contact", "bataye", "बताएं", "बतायें",
 ])
 
 const CUSTOM_CHHOD_COMPOUND_SECOND = new Set(["dunga", "doonga", "दूँगा", "दूंगा", "dega", "देंगे"])
+const AVOID_DOUBLE_DOSE_ACTION = "AVOID_DOUBLE_DOSE" as unknown as Action
+
+/** Shared clinician-escalation matcher used by clause splitting and Stage B ASK_NURSE scoring. */
+function matchCustomClinicianEscalation(
+  tokens: Token[],
+  clStart: number,
+  clEnd: number
+): { clinStart: number; verbEnd: number; negated: boolean } | null {
+  let firstNounIdx = -1
+  let clinStart = clEnd
+  for (let k = clStart; k <= clEnd; k++) {
+    if (CUSTOM_CLINICIAN_NOUNS.has(tokens[k].norm)) {
+      firstNounIdx = k
+      clinStart = k > clStart && tokens[k].norm === "nurse" && tokens[k - 1].norm === "ward" ? k - 1 : k
+      break
+    }
+  }
+  if (firstNounIdx === -1) return null
+
+  let verbStart = -1
+  let verbEnd = -1
+  for (let k = firstNounIdx + 1; k <= clEnd; k++) {
+    const norm = tokens[k].norm
+    if (CUSTOM_CLINICIAN_VERBS.has(norm) || CLINICIAN_ESCALATION_TELL_VERBS.has(norm)) {
+      verbStart = k
+      verbEnd = k
+      break
+    }
+    if (CLINICIAN_BAAT_NOUNS.has(norm) || CLINICIAN_CALL_NOUNS.has(norm)) {
+      for (let j = k + 1; j <= Math.min(clEnd, k + 2); j++) {
+        if (CLINICIAN_KAR_VERBS.has(tokens[j].norm)) {
+          verbStart = k
+          verbEnd = j
+          break
+        }
+      }
+      if (verbEnd !== -1) break
+    }
+  }
+  if (verbStart === -1 || verbEnd === -1) return null
+
+  const prox = getNegatorProximity(tokens, clinStart, clEnd, verbStart, verbEnd)
+  return {
+    clinStart,
+    verbEnd,
+    negated: prox.negated || prox.doubleNegated,
+  }
+}
 
 function matchTupleAt(
   tokens: Token[],
@@ -2725,14 +2774,7 @@ function splitCustomClauses(
           ? k - 1
           : k
       if (startCand <= cl.tokStart) continue
-      let hasClinVerbAfter = false
-      for (let v = k + 1; v <= cl.tokEnd; v++) {
-        if (CUSTOM_CLINICIAN_VERBS.has(tokens[v].norm) || CLINICIAN_ESCALATION_TELL_VERBS.has(tokens[v].norm)) {
-          hasClinVerbAfter = true
-          break
-        }
-      }
-      if (hasClinVerbAfter) {
+      if (matchCustomClinicianEscalation(tokens, startCand, cl.tokEnd) !== null) {
         splitAt = startCand
         break
       }
@@ -2952,6 +2994,8 @@ export function evaluateCustomRegimenTeachBack(
     ["दोनों", "एक", "साथ"],
     ["do", "ek", "saath"],
     ["दो", "एक", "साथ"],
+    ["do", "baar", "ek", "saath"],
+    ["दो", "बार", "एक", "साथ"],
     ["ek", "hi", "baar", "mein"],
     ["ek", "hi", "baar", "me"],
     ["एक", "ही", "बार", "में"],
@@ -2967,6 +3011,13 @@ export function evaluateCustomRegimenTeachBack(
     ["डबल"],
     ["dugni"],
     ["दुगनी"],
+    ["doguni"],
+    ["दोगुनी"],
+    ["दो", "गुनी"],
+    ["doguna"],
+    ["दोगुना"],
+    ["dugna"],
+    ["दुगना"],
   ]
 
   for (const cl of clauses) {
@@ -3033,26 +3084,14 @@ export function evaluateCustomRegimenTeachBack(
         continue
       }
 
-      // Check ASK_NURSE if a clinician noun appears in clause with clinician escalation verb
-      let hasClinicianNoun = false
-      let clinStart = cl.tokEnd
-      let clinVerbEnd = -1
-      let clinNegated = false
-      for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
-        if (CUSTOM_CLINICIAN_NOUNS.has(tokens[k].norm)) {
-          hasClinicianNoun = true
-          clinStart = Math.min(clinStart, k)
-        } else if (
-          hasClinicianNoun &&
-          (CUSTOM_CLINICIAN_VERBS.has(tokens[k].norm) || CLINICIAN_ESCALATION_TELL_VERBS.has(tokens[k].norm))
-        ) {
-          clinVerbEnd = k
-          const prox = getNegatorProximity(tokens, clinStart, cl.tokEnd, k, k)
-          if (prox.negated || prox.doubleNegated) clinNegated = true
-        }
-      }
-      if (hasClinicianNoun && clinVerbEnd !== -1 && !clinNegated) {
-        addAction("ASK_NURSE", [tokens[clinStart].start, tokens[clinVerbEnd].end], "AFFIRMED")
+      // Check ASK_NURSE using shared clinician-escalation matcher
+      const clinMatch = matchCustomClinicianEscalation(tokens, cl.tokStart, cl.tokEnd)
+      if (clinMatch && !clinMatch.negated) {
+        addAction(
+          "ASK_NURSE",
+          [tokens[clinMatch.clinStart].start, tokens[clinMatch.verbEnd].end],
+          "AFFIRMED"
+        )
       }
 
       // Detect AFTER_FOOD meal-first, BEFORE_FOOD empty-stomach, double-dose, wait/hold, and take predicates
@@ -3064,6 +3103,7 @@ export function evaluateCustomRegimenTeachBack(
       let waitSpan: Span | null = null
       let hasHoldOrSkip = false
       let holdSpan: Span | null = null
+      let skipSpan: Span | null = null
       let hasNegatorInClause = false
       let hasAffirmedTake = false
       let hasNegatedTake = false
@@ -3089,6 +3129,12 @@ export function evaluateCustomRegimenTeachBack(
             waitSpan = waitSpan ?? [tokens[k].start, tokens[k].end]
           }
         }
+        if (tokens[k].norm === "skip") {
+          const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
+          if (!prox.negated && !prox.doubleNegated) {
+            skipSpan = skipSpan ?? [tokens[k].start, tokens[k].end]
+          }
+        }
         if (
           CUSTOM_HOLD_VERBS.has(tokens[k].norm) ||
           (tokens[k].norm === "chhod" &&
@@ -3099,9 +3145,20 @@ export function evaluateCustomRegimenTeachBack(
           holdSpan = holdSpan ?? [tokens[k].start, tokens[k].end]
         }
         if (CUSTOM_TAKE_VERBS.has(tokens[k].norm)) {
-          // Do not misread "khana" or "khake" or auxiliary inside already matched after-food phrase as take-medicine
+          // Do not misread "khana", "khake", "skip/band/rok karunga", or clinician-escalation verbs ("baat karunga") as taking a dose
           const inAfterFood = afLen > 0
-          if (!inAfterFood && !(tokens[k].norm === "kha" && k + 1 <= cl.tokEnd && tokens[k + 1].norm === "ke")) {
+          const inClinicianEscalation =
+            clinMatch !== null && k >= clinMatch.clinStart && k <= clinMatch.verbEnd
+          const prevNorm = k > cl.tokStart ? tokens[k - 1].norm : ""
+          const isKarAuxAfterHold =
+            (tokens[k].norm === "karunga" || tokens[k].norm === "करूंगा") &&
+            (CUSTOM_HOLD_VERBS.has(prevNorm) || CUSTOM_WAIT_VERBS.has(prevNorm) || prevNorm === "band" || prevNorm === "बंद" || prevNorm === "stop")
+          if (
+            !inAfterFood &&
+            !inClinicianEscalation &&
+            !isKarAuxAfterHold &&
+            !(tokens[k].norm === "kha" && k + 1 <= cl.tokEnd && tokens[k + 1].norm === "ke")
+          ) {
             const prox = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
             takeSpan = [tokens[k].start, tokens[k].end]
             if (prox.doubleNegated) {
@@ -3134,33 +3191,28 @@ export function evaluateCustomRegimenTeachBack(
           deferralSpan = deferralSpan ?? span
         }
       } else if (regimen.timing === "BEDTIME") {
-        const clauseHasOverdose = [...consumedOverdoseToks].some(
+        const clauseOverdoseToks = [...consumedOverdoseToks].filter(
           idx => idx >= cl.tokStart && idx <= cl.tokEnd
         )
+        const clauseHasOverdose = clauseOverdoseToks.length > 0
         if (clauseHasOverdose && affirmedOverdose && !negatedOverdose) {
           addAction(
             "TAKE_NOW",
             takeSpan ?? [tokens[cl.tokStart].start, tokens[cl.tokEnd].end],
             "AFFIRMED"
           )
-        } else if (negatedOverdose || hasNegatedTake) {
-          const span = takeSpan ?? [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
-          addAction("DECLINE_NOW", span, "NEGATED")
-          deferralSpan = deferralSpan ?? span
-        } else if (hasHoldOrSkip || hasWaitCue) {
-          addAction("WAIT", holdSpan ?? waitSpan!, "AFFIRMED")
+        } else if ((clauseHasOverdose && negatedOverdose) || skipSpan !== null) {
+          const evSpan: Span =
+            skipSpan ?? [tokens[clauseOverdoseToks[0]].start, tokens[clauseOverdoseToks[clauseOverdoseToks.length - 1]].end]
+          addAction(AVOID_DOUBLE_DOSE_ACTION, evSpan, skipSpan ? "AFFIRMED" : "NEGATED")
+          deferralSpan = deferralSpan ?? evSpan
+        } else if (hasNegatedTake) {
+          // Bare medication refusal alone cannot satisfy missed-dose BEDTIME protocol.
+          addAction("DECLINE_NOW", takeSpan!, "NEGATED")
+        } else if (hasWaitCue) {
+          addAction("WAIT", waitSpan!, "AFFIRMED")
         } else if (hasAffirmedTake) {
           addAction("TAKE_NOW", takeSpan!, "AFFIRMED")
-        } else if (
-          hasNegatorInClause &&
-          !hasAffirmedTake &&
-          !hasWaitCue &&
-          !hasHoldOrSkip &&
-          (tokens[cl.tokStart].norm === "nahi" || tokens[cl.tokStart].norm === "no")
-        ) {
-          // Pure refusal word clause (e.g. "nahi") followed by clinician escalation
-          const span: Span = [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
-          deferralSpan = deferralSpan ?? span
         }
       } else {
         // BEFORE_FOOD (mirrors morning_tablet chai-paratha trap)
@@ -3262,6 +3314,52 @@ export function evaluateCustomRegimenTeachBack(
   }
 
   // --- STAGE A EVALUATION ---
+  const requiresStopOldMedCheck =
+    template.medicationChange === "STOP_OLD_MED" || Boolean(template.stoppedMedicineNote)
+  const stopOldMedClauseSet = new Set<number>()
+  let unsafeOldMedContinuation = false
+  const oldMedEvidence: Evidence[] = []
+  if (requiresStopOldMedCheck) {
+    const OLD_MED_CONT_RE =
+      /(?:^|\s)(?:(?:purani|old|pehle wali|पुरानी|पहले वाली)\s+(?:wali\s+)?(?:goli|goliyan|dawai|dawa|tablet|tablets|medicine|wali|drop|drops|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?:\s+\S+){0,2}?\s+(?:bhi|भी|also|saath|साथ|continue|chalu|चालू)|(?:dono|दोनों)\s+(?:goli|goliyan|dawai|dawa|tablet|tablets|medicine|drop|drops|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?:\s+\S+){0,2}?\s+(?:lunga|loonga|khaunga|dalunga|karunga|lena|lenge|take|लूँगा|लूंगा|खाऊँगा|खाऊंगा))(?=\s|$)/u
+    const OLD_MED_SUBJECT_RE =
+      /(?:^|\s)(?:purani|old|pehle wali|पुरानी|पहले वाली)\s+(?:wali\s+)?(?:goli|goliyan|dawai|dawa|tablet|tablets|medicine|wali|drop|drops|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?=\s|$)/u
+    const OLD_MED_NEG_TOKENS = new Set([
+      ...CUSTOM_NEGATORS,
+      "band",
+      "बंद",
+      "बन्द",
+      "chhod",
+      "छोड़",
+      "chod",
+      "stop",
+      "rok",
+      "रोक",
+    ])
+    for (let cIdx = 0; cIdx < clauses.length; cIdx++) {
+      const cl = clauses[cIdx]
+      const clauseNormText = tokens
+        .slice(cl.tokStart, cl.tokEnd + 1)
+        .map(t => t.norm)
+        .join(" ")
+      const hasNegOrStop = tokens
+        .slice(cl.tokStart, cl.tokEnd + 1)
+        .some(t => OLD_MED_NEG_TOKENS.has(t.norm))
+      const clSpan: Span = [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
+      if (OLD_MED_CONT_RE.test(clauseNormText) && !hasNegOrStop) {
+        unsafeOldMedContinuation = true
+        const ev = makeEvidence(clSpan, "!stop_old_med", "NEGATED")
+        oldMedEvidence.push(ev)
+        allEvidence.push(ev)
+      } else if (OLD_MED_SUBJECT_RE.test(clauseNormText) && hasNegOrStop) {
+        stopOldMedClauseSet.add(cIdx)
+        const ev = makeEvidence(clSpan, "stop_old_med", "AFFIRMED")
+        oldMedEvidence.push(ev)
+        allEvidence.push(ev)
+      }
+    }
+  }
+
   // 2. Scan daily frequency phrases first so frequency numbers are consumed before dose_qty scan
   const consumedFreqToks = new Set<number>()
   interface FreqCandidate {
@@ -3565,7 +3663,9 @@ export function evaluateCustomRegimenTeachBack(
   let hasDoseNegated = false
   let hasDoseRefusal = false
 
-  for (const cl of clauses) {
+  for (let cIdx = 0; cIdx < clauses.length; cIdx++) {
+    const cl = clauses[cIdx]
+    const isStoppedOldMedClause = stopOldMedClauseSet.has(cIdx)
     let clUnitTok: number | null = null
     for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
       if (consumedOverdoseToks.has(k) || consumedFreqToks.has(k)) continue
@@ -3587,7 +3687,7 @@ export function evaluateCustomRegimenTeachBack(
           hasMatchedUnit = true
           clUnitTok = k
         }
-        // Bare refusal without quantity ("goli nahi lunga")
+        // Bare refusal without quantity ("goli nahi lunga"), excluding safe old-medicine cessation clauses
         let hasQtyInClause = false
         for (let q = cl.tokStart; q <= cl.tokEnd; q++) {
           if (!consumedOverdoseToks.has(q) && !consumedFreqToks.has(q) && tokens[q].norm in CUSTOM_DOSE_VALUE_TOKENS) {
@@ -3595,7 +3695,7 @@ export function evaluateCustomRegimenTeachBack(
             break
           }
         }
-        if (!hasQtyInClause) {
+        if (!hasQtyInClause && !isStoppedOldMedClause) {
           for (let v = k + 1; v <= cl.tokEnd; v++) {
             if (CUSTOM_TAKE_VERBS.has(tokens[v].norm)) {
               const vProx = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, v, v)
@@ -3796,19 +3896,31 @@ export function evaluateCustomRegimenTeachBack(
     }
   }
 
-  const redflagSlot: SlotFinding = affirmedOverdose
+  const redflagSlot: SlotFinding = unsafeOldMedContinuation
     ? {
         state: "CONFLICT",
-        observed: ["!no_extra_dose"],
-        evidence: dedupeAndSortEvidence(overdoseEvidence),
+        observed: ["!stop_old_med"],
+        evidence: dedupeAndSortEvidence([...oldMedEvidence, ...overdoseEvidence]),
       }
-    : negatedOverdose
+    : affirmedOverdose
       ? {
-          state: "MATCH",
-          observed: ["no_extra_dose"],
+          state: "CONFLICT",
+          observed: ["!no_extra_dose"],
           evidence: dedupeAndSortEvidence(overdoseEvidence),
         }
-      : emptySlot("NA")
+      : negatedOverdose
+        ? {
+            state: "MATCH",
+            observed: ["no_extra_dose"],
+            evidence: dedupeAndSortEvidence(overdoseEvidence),
+          }
+        : oldMedEvidence.length > 0
+          ? {
+              state: "MATCH",
+              observed: ["stop_old_med"],
+              evidence: dedupeAndSortEvidence(oldMedEvidence),
+            }
+          : emptySlot("NA")
 
   const slots: Record<SlotId, SlotFinding> = {
     dose_qty: doseSlot,

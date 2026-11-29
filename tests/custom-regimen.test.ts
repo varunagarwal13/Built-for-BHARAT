@@ -21,6 +21,7 @@ import {
   resolveSavedCustomTemplate,
   saveCustomCardToStorage,
 } from "../src/frames/CustomCardDialog"
+import { formatFamilyCardActionLabels } from "../src/lib/dischargeCardCanvas"
 import { generateSessionId, prepareReceiptCommit, verifyStoredReceipt } from "../src/storage"
 
 describe("Parameterized deterministic customRegimen NLU & Clinical Matrix", () => {
@@ -391,5 +392,194 @@ describe("Parameterized deterministic customRegimen NLU & Clinical Matrix", () =
     if (legacyOnly.ok) {
       expect("customRegimen" in legacyOnly.template).toBe(false)
     }
+  })
+
+  it("P0-1: Atorvastatin 10mg BEDTIME does not inherit morning_tablet STOP_OLD_MED or half-dose text", () => {
+    const regimen = {
+      route: "TABLET" as const,
+      timing: "BEDTIME" as const,
+      frequencyPerDay: 1 as const,
+      doseUnits: 1 as const,
+    }
+    const built = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Atorvastatin 10mg",
+      order: "Ek goli raat ko sone se pehle roz ek baar. Double dose nahi leni.",
+      customRegimen: regimen,
+    })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    expect(built.template.medicationChange).not.toBe("STOP_OLD_MED")
+    expect(built.template.medicationChange).toBeUndefined()
+    expect(built.template.stoppedMedicineNote).toBeUndefined()
+    expect(built.template.redFlagWarning).toBeUndefined()
+    expect(built.template.followUpWindow).toBeUndefined()
+    expect(built.template.wardHelpline).toBeUndefined()
+
+    const storeMap = new Map<string, string>()
+    const mockStorage = {
+      getItem: (k: string) => storeMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storeMap.set(k, v)
+      },
+    }
+    const saved = saveCustomCardToStorage(
+      {
+        templateId: "morning_tablet",
+        title: "Atorvastatin 10mg",
+        order: "Ek goli raat ko sone se pehle roz ek baar. Double dose nahi leni.",
+        customRegimen: regimen,
+      },
+      mockStorage
+    )
+    const packJson = exportWardProtocolPackJson(saved)
+    expect(packJson.toLowerCase()).not.toContain("half")
+    expect(packJson).not.toContain("आधी")
+
+    const hydrated = resolveSavedCustomTemplate(saved[0])
+    expect(hydrated.medicationChange).not.toBe("STOP_OLD_MED")
+    expect(hydrated.stoppedMedicineNote).toBeUndefined()
+  })
+
+  it("P0-2: BEDTIME Stage B rejects bare medication refusal, accepts explicit anti-doubling or clinician escalation, and adapts prompt by route", () => {
+    const tabletBuilt = buildCustomWardTemplate({
+      templateId: "maternity_label",
+      title: "Atorvastatin 10mg",
+      order: "Ek goli raat ko sone se pehle roz ek baar. Double dose nahi leni.",
+      customRegimen: { route: "TABLET", timing: "BEDTIME", frequencyPerDay: 1, doseUnits: 1 },
+    })
+    expect(tabletBuilt.ok).toBe(true)
+    if (!tabletBuilt.ok) return
+    const tmpl = tabletBuilt.template
+
+    for (const bareRefusal of ["main goli nahi khaunga", "kabhi goli nahi loonga", "dawai band kar dunga"]) {
+      const res = parseMedicalTeachBack({
+        templateId: tmpl.templateId,
+        templateOverride: tmpl,
+        stage: "B",
+        raw: bareRefusal,
+        quality: "USABLE",
+      })
+      expect(res.outcome).toBe("AMBER")
+      expect(res.reason).toBe("SCENARIO_GAP")
+      expect(res.scenario).not.toBe("PASS")
+    }
+
+    for (const safeAntiDoubling of [
+      "do goli ek saath nahi lunga, nurse se poochunga",
+      "double nahi",
+      "ek saath nahi",
+      "दो गोली एक साथ नहीं",
+      "दोगुनी नहीं",
+      "skip",
+      "bhoolne par double nahi",
+    ]) {
+      const res = parseMedicalTeachBack({
+        templateId: tmpl.templateId,
+        templateOverride: tmpl,
+        stage: "B",
+        raw: safeAntiDoubling,
+        quality: "USABLE",
+      })
+      expect(res.outcome).toBe("GREEN")
+      expect(res.scenario).toBe("PASS")
+    }
+
+    const unsafeDouble = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "B",
+      raw: "subah do goli ek saath kha lunga",
+      quality: "USABLE",
+    })
+    expect(unsafeDouble.outcome).toBe("AMBER")
+    expect(unsafeDouble.reason).toBe("SCENARIO_CONFLICT")
+
+    // Route-aware BEDTIME Stage B prompt for INHALER and DROPS
+    const inhalerBuilt = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Night Inhaler",
+      order: "Ek puff raat ko sone se pehle roz ek baar. Double dose nahi leni.",
+      customRegimen: { route: "INHALER", timing: "BEDTIME", frequencyPerDay: 1, doseUnits: 1 },
+    })
+    expect(inhalerBuilt.ok).toBe(true)
+    if (inhalerBuilt.ok) {
+      expect(inhalerBuilt.template.scenario.prompt).toContain("पफ")
+      expect(inhalerBuilt.template.scenario.prompt).not.toContain("गोली")
+      expect(inhalerBuilt.template.scenario.prompt.toLowerCase()).not.toContain("tablet")
+    }
+
+    const dropsBuilt = buildCustomWardTemplate({
+      templateId: "eye_drop",
+      title: "Night Eye Drop",
+      order: "Ek boond raat ko sone se pehle roz ek baar. Double dose nahi leni.",
+      customRegimen: { route: "DROPS", timing: "BEDTIME", frequencyPerDay: 1, doseUnits: 1 },
+    })
+    expect(dropsBuilt.ok).toBe(true)
+    if (dropsBuilt.ok) {
+      expect(dropsBuilt.template.scenario.prompt).toContain("बूंदें")
+      expect(dropsBuilt.template.scenario.prompt).not.toContain("गोली")
+      expect(dropsBuilt.template.scenario.prompt.toLowerCase()).not.toContain("tablet")
+    }
+  })
+
+  it("P0-3 & AFTER_FOOD clinician parity: blocks STOP_OLD_MED old-medicine continuation, allows cessation, and matches nurse se baat karungi with or without comma", () => {
+    const built = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Metformin 500mg",
+      order: "Ek goli khane ke baad din mein 2 baar. Double dose nahi leni.",
+      medicationChange: "STOP_OLD_MED",
+      stoppedMedicineNote: { hi: "पुरानी गोली बंद करें", en: "Stop prior tablet strip" },
+      customRegimen: { route: "TABLET", timing: "AFTER_FOOD", frequencyPerDay: 2, doseUnits: 1 },
+    })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+    const tmpl = built.template
+
+    const unsafeContinue = parseMedicalTeachBack({
+      templateId: tmpl.templateId,
+      templateOverride: tmpl,
+      stage: "A",
+      raw: "1 goli khane ke baad din mein 2 baar. Purani goli bhi loonga.",
+      quality: "USABLE",
+    })
+    expect(unsafeContinue.outcome).toBe("AMBER")
+    expect(unsafeContinue.reason).toBe("CONTRADICTION")
+
+    for (const safeStopRaw of [
+      "1 goli khane ke baad din mein 2 baar, purani goli band kar dunga",
+      "1 goli khane ke baad din mein 2 baar, purani goli nahi lunga",
+    ]) {
+      const res = parseMedicalTeachBack({
+        templateId: tmpl.templateId,
+        templateOverride: tmpl,
+        stage: "A",
+        raw: safeStopRaw,
+        quality: "USABLE",
+      })
+      expect(res.outcome).toBe("READY")
+      expect(res.coreScore).toBe(3)
+    }
+
+    for (const clinicianRaw of [
+      "Abhi goli nahi loongi, nurse se baat karungi.",
+      "Abhi goli nahi loongi nurse se baat karungi",
+    ]) {
+      const res = parseMedicalTeachBack({
+        templateId: tmpl.templateId,
+        templateOverride: tmpl,
+        stage: "B",
+        raw: clinicianRaw,
+        quality: "USABLE",
+      })
+      expect(res.outcome).toBe("GREEN")
+      expect(res.scenario).toBe("PASS")
+      expect(res.actions).toContain("DECLINE_NOW")
+      expect(res.actions).toContain("ASK_NURSE")
+    }
+
+    expect(formatFamilyCardActionLabels(["DECLINE_NOW", "ASK_NURSE", "AVOID_DOUBLE_DOSE"])).toBe(
+      "Hold dose safely · Ask nurse / doctor · Never double missed dose"
+    )
   })
 })

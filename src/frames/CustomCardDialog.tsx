@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import type {
+  Action,
   BilingualNote,
   CustomRegimen,
   CustomRegimenDose,
@@ -169,6 +170,8 @@ export function formatCustomRegimenExpected(
   }
 }
 
+const AVOID_DOUBLE_DOSE_ACTION = "AVOID_DOUBLE_DOSE" as unknown as Action
+
 export function buildCustomRegimenScenario(regimen: CustomRegimen): ScenarioRule {
   if (regimen.timing === "AFTER_FOOD") {
     return {
@@ -178,9 +181,15 @@ export function buildCustomRegimenScenario(regimen: CustomRegimen): ScenarioRule
     }
   }
   if (regimen.timing === "BEDTIME") {
+    const prompt =
+      regimen.route === "DROPS"
+        ? "अगर रात की बूंदें भूल गए, क्या सुबह दो बार की बूंदें एक साथ डाल लेंगे?"
+        : regimen.route === "INHALER"
+          ? "अगर रात का पफ भूल गए, क्या सुबह दो पफ एक साथ ले लेंगे?"
+          : "अगर रात की गोली भूल गए, क्या सुबह दो गोली एक साथ खा लेंगे?"
     return {
-      prompt: "अगर रात की गोली भूल गए, क्या सुबह दो गोली एक साथ खा लेंगे?",
-      requireGroups: [["DECLINE_NOW", "WAIT", "ASK_NURSE"]],
+      prompt,
+      requireGroups: [[AVOID_DOUBLE_DOSE_ACTION, "ASK_NURSE"]],
       veto: ["TAKE_NOW"],
     }
   }
@@ -264,10 +273,19 @@ export function buildCustomWardTemplate(
   }
 
   const base = getProtocolBaseTemplate(safeProtocol)
+  const cleanRegimen = sanitizeCustomRegimen(input.customRegimen)
   const template: Template = {
     ...base,
     title: cleanTitle,
     order: cleanOrder,
+  }
+  if (cleanRegimen) {
+    // Parameterized custom regimens must not inherit built-in half-dose/stopped-med metadata from morning_tablet.
+    delete template.medicationChange
+    delete template.stoppedMedicineNote
+    delete template.redFlagWarning
+    delete template.followUpWindow
+    delete template.wardHelpline
   }
 
   if (input.titleHi !== undefined) {
@@ -326,7 +344,6 @@ export function buildCustomWardTemplate(
     }
   }
 
-  const cleanRegimen = sanitizeCustomRegimen(input.customRegimen)
   if (cleanRegimen) {
     template.customRegimen = cleanRegimen
     template.expected = formatCustomRegimenExpected(cleanRegimen)
@@ -488,11 +505,22 @@ export function resolveSavedCustomTemplate(entry: SavedCustomCardEntry): Templat
     ...(cleanRegimen ? { customRegimen: cleanRegimen } : {}),
   })
   if (built.ok) return built.template
-  return {
+  const fallback: Template = {
     ...base,
     title: sanitizePlainField(entry.title, CUSTOM_TITLE_MAX) || base.title,
     order: sanitizePlainField(entry.order, CUSTOM_ORDER_MAX) || base.order,
   }
+  if (cleanRegimen) {
+    delete fallback.medicationChange
+    delete fallback.stoppedMedicineNote
+    delete fallback.redFlagWarning
+    delete fallback.followUpWindow
+    delete fallback.wardHelpline
+    fallback.customRegimen = cleanRegimen
+    fallback.expected = formatCustomRegimenExpected(cleanRegimen)
+    fallback.scenario = buildCustomRegimenScenario(cleanRegimen)
+  }
+  return fallback
 }
 
 export const ORDER_MISMATCH_ERROR = "This instruction differs from the selected rehearsal protocol."
@@ -951,6 +979,7 @@ export function CustomCardDialog({
 
   const [orderDirty, setOrderDirty] = useState(false)
   const [nabhDirty, setNabhDirty] = useState(false)
+  const [medChangeDirty, setMedChangeDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [orderMismatch, setOrderMismatch] = useState(false)
   const titleInputRef = useRef<HTMLInputElement | null>(null)
@@ -965,6 +994,18 @@ export function CustomCardDialog({
     setFollowUpEn(base.followUpWindow?.en ?? "")
     setWardHelpline(base.wardHelpline ?? "")
     setRequiresShowMeCheck(Boolean(base.requiresShowMeCheck))
+  }
+
+  const clearInheritedNabhForCustomRegimen = (base: Template) => {
+    if (!medChangeDirty) {
+      setMedicationChange("NEW")
+    }
+    if (stoppedHi === (base.stoppedMedicineNote?.hi ?? "")) setStoppedHi("")
+    if (stoppedEn === (base.stoppedMedicineNote?.en ?? "")) setStoppedEn("")
+    if (redFlagHi === (base.redFlagWarning?.hi ?? "")) setRedFlagHi("")
+    if (redFlagEn === (base.redFlagWarning?.en ?? "")) setRedFlagEn("")
+    if (followUpEn === (base.followUpWindow?.en ?? "")) setFollowUpEn("")
+    if (wardHelpline === (base.wardHelpline ?? "")) setWardHelpline("")
   }
 
   const syncRegimenDefaultsForProtocol = (id: TemplateId) => {
@@ -998,6 +1039,7 @@ export function CustomCardDialog({
     syncNabhDefaultsFromBase(base)
     setOrderDirty(false)
     setNabhDirty(false)
+    setMedChangeDirty(false)
     setError(null)
     setOrderMismatch(false)
   }, [open])
@@ -1022,7 +1064,7 @@ export function CustomCardDialog({
       setOrder(nextBase.order)
       setOrderDirty(false)
     }
-    if (!nabhDirty) {
+    if (!nabhDirty && !medChangeDirty) {
       syncNabhDefaultsFromBase(nextBase)
     }
   }
@@ -1035,6 +1077,7 @@ export function CustomCardDialog({
       doseUnits: patch.doseUnits ?? regimenDose,
     }
     setUseCustomRegimen(true)
+    clearInheritedNabhForCustomRegimen(activeBase)
     setRegimenRoute(next.route)
     setRegimenTiming(next.timing)
     setRegimenFrequency(next.frequencyPerDay)
@@ -1178,14 +1221,20 @@ export function CustomCardDialog({
                       const nextEnabled = e.target.checked
                       setUseCustomRegimen(nextEnabled)
                       if (nextEnabled) {
+                        clearInheritedNabhForCustomRegimen(activeBase)
                         if (regimenRoute === "DROPS" || regimenRoute === "INHALER") {
                           setRequiresShowMeCheck(true)
                         }
                         if (!orderDirty) {
                           setOrder(buildDefaultRegimenOrder(currentRegimen))
                         }
-                      } else if (!orderDirty) {
-                        setOrder(activeBase.order)
+                      } else {
+                        if (!nabhDirty && !medChangeDirty) {
+                          syncNabhDefaultsFromBase(activeBase)
+                        }
+                        if (!orderDirty) {
+                          setOrder(activeBase.order)
+                        }
                       }
                     }}
                     className="size-4 shrink-0 accent-[#0E3AD9]"
@@ -1362,10 +1411,10 @@ export function CustomCardDialog({
             />
           </div>
 
-          {/* 4. NABH ACC-12 & AHRQ Show-Me Safety Metadata */}
+          {/* 4. NABH AAC.12 & AHRQ Show-Me Safety Metadata */}
           <fieldset className="space-y-3 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-3.5">
             <legend className="px-1 font-[family-name:var(--font-evidence)] text-xs font-bold uppercase tracking-[0.04em] text-[#0E3AD9]">
-              4. NABH ACC-12 &amp; AHRQ Safety Metadata
+              4. NABH AAC.12 &amp; AHRQ Safety Metadata
             </legend>
 
             <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
@@ -1379,6 +1428,7 @@ export function CustomCardDialog({
                   value={medicationChange}
                   onChange={e => {
                     setMedicationChange(e.target.value as MedicationChange)
+                    setMedChangeDirty(true)
                     setNabhDirty(true)
                   }}
                   className={INPUT_CLASS}
