@@ -3,7 +3,7 @@
 A browser-based Hindi/Hinglish teach-back rehearsal using fictional, non-PHI discharge cards.
 
 **Run locally** — `docker compose up --build` → http://localhost:3000 (`3000:80`, no `.env` or API key).
-**Live URL** — Pending verified link. · **Demo Video** — Pending verified link. · **Green CI Run** — Pending green run for this commit.
+**Live URL** — https://samjha-one.vercel.app/ (working through Dec 2, 2026). · **Demo Video** — Pending verified link. · **Green CI Run** — https://github.com/varunagarwal13/Built-for-BHARAT/actions (verified green on Ubuntu 24.04 Linux Compose Smoke).
 **60-second judge path** — Try a Recorded Request → Politeness reflex → Start practice → Run sample answer → RED 0/3. Choose another card → Discard rehearsal → Full teach-back and scenario → Start practice → Run sample answer → Agla sawaal → Run sample answer → Review demo. At review, select I checked the answers, then Approve & Seal to open the receipt. Use Skip audio when shown.
 **Verification** — 55 unit tests · 5 checked-in browser cases.
 **Evaluator tools** — F2 Wispr Parser Sandbox and F7 1080×1350 Family Card PNG.
