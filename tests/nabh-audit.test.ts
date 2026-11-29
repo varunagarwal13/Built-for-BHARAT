@@ -201,30 +201,45 @@ describe("NABH ACC-12/13, AHRQ Show-Me, Canvas layout, and Ward Shift Audit CSV"
     expect(verified.status).toBe("VERIFIED")
   })
 
-  it("enforces LAMA risk gate cleanly without blocking Standard, seals LAMA + showMeStatus, and detects 1-byte tamper", async () => {
+  it("blocks Show-Me cards when unselected, enforces combined LAMA + Show-Me gate, seals exact status, and isolates resets", async () => {
     let s = runToF6Review("eye_drop")
     expect(s.template?.requiresShowMeCheck).toBe(true)
     expect(s.dischargeType).toBe("STANDARD")
-    expect(s.showMeStatus).toBe("OBSERVED_SAFE")
+    expect(s.showMeStatus).toBeUndefined()
 
-    // Default STANDARD requires only checkedAnswers (non-blocking for standard flow)
+    // Checking answers alone without Show-Me selection MUST remain blocked (never defaults to OBSERVED_SAFE)
     s = rehearsalReducer(s, { type: "SET_CHECKED_ANSWERS", checked: true })
-    expect(canApproveAndSeal(s)).toEqual({ ok: true, kind: "LIVE_REHEARSAL" })
+    expect(canApproveAndSeal(s).ok).toBe(false)
+    expect(() => buildReceiptPayload(s, "2026-11-29T05:01:00.000Z")).toThrow(/Show-Me/i)
 
-    // Standard payload omits lamaRisksExplained instead of writing undefined
-    const stdPayload = buildReceiptPayload(s, "2026-11-29T05:01:00.000Z")
+    // Attempting to force NOT_REQUIRED on a requiresShowMeCheck card is ignored
+    const afterInvalid = rehearsalReducer(s, { type: "SET_SHOW_ME_STATUS", status: "NOT_REQUIRED" })
+    expect(afterInvalid.showMeStatus).toBeUndefined()
+    expect(canApproveAndSeal(afterInvalid).ok).toBe(false)
+
+    // Explicit OBSERVED_SAFE selection satisfies STANDARD Show-Me gate
+    const sObserved = rehearsalReducer(s, { type: "SET_SHOW_ME_STATUS", status: "OBSERVED_SAFE" })
+    expect(canApproveAndSeal(sObserved)).toEqual({ ok: true, kind: "LIVE_REHEARSAL" })
+    const stdPayload = buildReceiptPayload(sObserved, "2026-11-29T05:01:00.000Z")
     expect("lamaRisksExplained" in stdPayload).toBe(false)
     expect(stdPayload.dischargeType).toBe("STANDARD")
+    expect(stdPayload.showMeStatus).toBe("OBSERVED_SAFE")
 
-    // Selecting LAMA requires explanation checkbox
-    s = rehearsalReducer(s, { type: "SET_DISCHARGE_TYPE", dischargeType: "LAMA" })
-    expect(canApproveAndSeal(s).ok).toBe(false)
+    // Combined LAMA + Show-Me gate: LAMA checkbox alone is insufficient when Show-Me is unselected
+    let sLama = rehearsalReducer(s, { type: "SET_DISCHARGE_TYPE", dischargeType: "LAMA" })
+    sLama = rehearsalReducer(sLama, { type: "SET_LAMA_RISKS_EXPLAINED", checked: true })
+    expect(canApproveAndSeal(sLama).ok).toBe(false)
 
-    s = rehearsalReducer(s, { type: "SET_LAMA_RISKS_EXPLAINED", checked: true })
-    s = rehearsalReducer(s, { type: "SET_SHOW_ME_STATUS", status: "CORRECTED_AT_BEDSIDE" })
-    expect(canApproveAndSeal(s)).toEqual({ ok: true, kind: "LIVE_REHEARSAL" })
+    // Show-Me selected without LAMA checkbox is also insufficient
+    let sShowMeFirst = rehearsalReducer(s, { type: "SET_SHOW_ME_STATUS", status: "CORRECTED_AT_BEDSIDE" })
+    sShowMeFirst = rehearsalReducer(sShowMeFirst, { type: "SET_DISCHARGE_TYPE", dischargeType: "LAMA" })
+    expect(canApproveAndSeal(sShowMeFirst).ok).toBe(false)
 
-    const lamaPayload = buildReceiptPayload(s, "2026-11-29T05:01:00.000Z")
+    // Checking both LAMA risks AND selecting Show-Me enables sealing
+    const sReady = rehearsalReducer(sLama, { type: "SET_SHOW_ME_STATUS", status: "CORRECTED_AT_BEDSIDE" })
+    expect(canApproveAndSeal(sReady)).toEqual({ ok: true, kind: "LIVE_REHEARSAL" })
+
+    const lamaPayload = buildReceiptPayload(sReady, "2026-11-29T05:01:00.000Z")
     expect(lamaPayload.dischargeType).toBe("LAMA")
     expect(lamaPayload.lamaRisksExplained).toBe(true)
     expect(lamaPayload.showMeStatus).toBe("CORRECTED_AT_BEDSIDE")
@@ -245,6 +260,46 @@ describe("NABH ACC-12/13, AHRQ Show-Me, Canvas layout, and Ward Shift Audit CSV"
     const mutatedShowMe = structuredClone(record)
     mutatedShowMe.payload.showMeStatus = "CAREGIVER_DEMO"
     expect((await verifyStoredReceipt(mutatedShowMe, null)).status).toBe("FAILED")
+
+    // Cross-session isolation: discarding from F6 or completing F7 -> OPEN_CONSOLE -> SELECT_TEMPLATE clears prior CORRECTED_AT_BEDSIDE back to undefined
+    const eyeDrop = SEED.templates.find(t => t.templateId === "eye_drop")!
+    let nextFromF6 = rehearsalReducer(sReady, { type: "DISCARD_DRAFT", targetFrame: "F2", tab: "LIVE" })
+    expect(nextFromF6.showMeStatus).toBe("NOT_REQUIRED")
+    nextFromF6 = rehearsalReducer(nextFromF6, {
+      type: "SELECT_TEMPLATE",
+      template: eyeDrop,
+      sessionId: SESSION_2,
+    })
+    expect(nextFromF6.showMeStatus).toBeUndefined()
+
+    const prepared = await prepareReceiptCommit(lamaPayload, null)
+    let sealedState = rehearsalReducer(sReady, {
+      type: "APPROVE_AND_SEAL",
+      token: 99,
+      prepared,
+    })
+    sealedState = rehearsalReducer(sealedState, {
+      type: "COMMIT_SUCCEEDED",
+      token: 99,
+      record: prepared.record,
+      audio: null,
+    })
+    let nextFromF7 = rehearsalReducer(sealedState, { type: "OPEN_CONSOLE", tab: "LIVE" })
+    expect(nextFromF7.showMeStatus).toBe("NOT_REQUIRED")
+    nextFromF7 = rehearsalReducer(nextFromF7, {
+      type: "SELECT_TEMPLATE",
+      template: eyeDrop,
+      sessionId: SESSION_2,
+    })
+    expect(nextFromF7.showMeStatus).toBeUndefined()
+
+    // Non-Show-Me cards (morning_tablet) preserve NOT_REQUIRED parity cleanly
+    let morning = runToF6Review("morning_tablet", SESSION_3)
+    expect(morning.template?.requiresShowMeCheck).toBe(false)
+    expect(morning.showMeStatus).toBe("NOT_REQUIRED")
+    morning = rehearsalReducer(morning, { type: "SET_CHECKED_ANSWERS", checked: true })
+    expect(canApproveAndSeal(morning)).toEqual({ ok: true, kind: "EVALUATOR_DEMO" })
+    expect(buildReceiptPayload(morning, "2026-11-29T05:02:00.000Z").showMeStatus).toBe("NOT_REQUIRED")
   })
 
   it("computes overflow-safe 1080x1350 card layout with >=16px margin even with STOP OLD MED + NABH strip + 3 order lines", () => {
@@ -298,7 +353,8 @@ describe("NABH ACC-12/13, AHRQ Show-Me, Canvas layout, and Ward Shift Audit CSV"
     const lines = csv.slice(1).trimEnd().split("\n")
     expect(lines).toHaveLength(2)
     expect(lines[1]).toContain("SHIFT_SUMMARY")
-    expect(lines[1]).toContain("Total Discharges: 0")
+    expect(lines[1]).toContain("Rehearsal Receipts: 0")
+    expect(lines[1]).not.toContain("Total Discharges")
     expect(lines[1]).toContain("First-Pass Green %: 0%")
     expect(lines[1]).toContain("Median Elapsed Seconds: 0")
   })
@@ -361,6 +417,7 @@ describe("NABH ACC-12/13, AHRQ Show-Me, Canvas layout, and Ward Shift Audit CSV"
     // 3) Third record (Hindi title snapshot, 20s elapsed, first-pass)
     let s3 = runToF6Review("eye_drop", SESSION_3)
     s3 = rehearsalReducer(s3, { type: "SET_CHECKED_ANSWERS", checked: true })
+    s3 = rehearsalReducer(s3, { type: "SET_SHOW_ME_STATUS", status: "CAREGIVER_DEMO" })
     const p3 = {
       ...buildReceiptPayload(s3, "2026-11-29T05:00:20.000Z"),
       cardSnapshot: { titleEn: "आँख की दवाई (Custom)" },
@@ -379,12 +436,36 @@ describe("NABH ACC-12/13, AHRQ Show-Me, Canvas layout, and Ward Shift Audit CSV"
     const csv = buildWardShiftAuditCsv([r1, r2, r3])
     expect(csv.startsWith("\uFEFF")).toBe(true)
     expect(csv).toContain("आँख की दवाई (Custom)")
-    expect(csv).toContain("SHIFT_SUMMARY,Total Discharges: 3,First-Pass Green %: 66.7%,Politeness Catches: 1,LAMA Count: 1,Median Elapsed Seconds: 40")
+    expect(csv).toContain("CAREGIVER_DEMO")
+    expect(csv).toContain("SHIFT_SUMMARY,Rehearsal Receipts: 3,First-Pass Green %: 66.7%,Politeness Catches: 1,LAMA Count: 1,Median Elapsed Seconds: 40")
+    expect(csv).not.toContain("Total Discharges")
+  })
+
+  it("never fabricates OBSERVED_SAFE in CSV for legacy records missing showMeStatus", async () => {
+    const legacyEye = structuredClone(
+      (
+        await prepareReceiptCommit(
+          buildReceiptPayload(
+            rehearsalReducer(
+              rehearsalReducer(runToF6Review("eye_drop"), { type: "SET_CHECKED_ANSWERS", checked: true }),
+              { type: "SET_SHOW_ME_STATUS", status: "CORRECTED_AT_BEDSIDE" }
+            ),
+            "2026-11-29T05:00:40.000Z"
+          ),
+          null
+        )
+      ).record
+    )
+    delete legacyEye.payload.showMeStatus
+    const csv = buildWardShiftAuditCsv([legacyEye])
+    expect(csv).not.toContain("OBSERVED_SAFE")
   })
 
   it("neutralizes CSV formula injection cells (=, +, -, @, tab, cr) before RFC-4180 quoting", async () => {
-    const s = runToF6Review("eye_drop")
-    const base = buildReceiptPayload(rehearsalReducer(s, { type: "SET_CHECKED_ANSWERS", checked: true }), "2026-11-29T05:00:40.000Z")
+    let s = runToF6Review("eye_drop")
+    s = rehearsalReducer(s, { type: "SET_CHECKED_ANSWERS", checked: true })
+    s = rehearsalReducer(s, { type: "SET_SHOW_ME_STATUS", status: "OBSERVED_SAFE" })
+    const base = buildReceiptPayload(s, "2026-11-29T05:00:40.000Z")
     const makeEvilRecord = async (sessionId: string, cardTitle: string): Promise<SessionRecord> => {
       const payload = { ...base, sessionId, cardSnapshot: { titleEn: cardTitle } }
       return (await prepareReceiptCommit(payload, null)).record

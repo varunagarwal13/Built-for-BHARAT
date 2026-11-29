@@ -373,37 +373,44 @@ export function Frame6Review({
                     )}
 
                     {template.requiresShowMeCheck === true && (
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span id="f6-showme-label" className="text-xs font-bold text-[#07164D]">
-                          Show-Me check (AHRQ)
-                        </span>
-                        <div
-                          role="radiogroup"
-                          aria-labelledby="f6-showme-label"
-                          className="inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#EEF4FF] p-1"
-                        >
-                          {SHOW_ME_OPTIONS.map(opt => {
-                            const selected = state.showMeStatus === opt.value
-                            return (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                role="radio"
-                                aria-checked={selected}
-                                disabled={isCommitting}
-                                onClick={() => onSetShowMeStatus(opt.value)}
-                                className={cn(
-                                  "rounded-[var(--radius-inset)] px-3 py-1.5 text-xs font-semibold transition-colors duration-[140ms]",
-                                  selected
-                                    ? "bg-[#0E3AD9] text-[#FFFFFF]"
-                                    : "bg-[#FFFFFF] text-[#07164D] hover:bg-[#DCE9FC]"
-                                )}
-                              >
-                                {opt.label}
-                              </button>
-                            )
-                          })}
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span id="f6-showme-label" className="text-xs font-bold text-[#07164D]">
+                            Show-Me check (AHRQ)
+                          </span>
+                          <div
+                            role="radiogroup"
+                            aria-labelledby="f6-showme-label"
+                            className="inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#EEF4FF] p-1"
+                          >
+                            {SHOW_ME_OPTIONS.map(opt => {
+                              const selected = state.showMeStatus === opt.value
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={selected}
+                                  disabled={isCommitting}
+                                  onClick={() => onSetShowMeStatus(opt.value)}
+                                  className={cn(
+                                    "rounded-[var(--radius-inset)] px-3 py-1.5 text-xs font-semibold transition-colors duration-[140ms]",
+                                    selected
+                                      ? "bg-[#0E3AD9] text-[#FFFFFF]"
+                                      : "bg-[#FFFFFF] text-[#07164D] hover:bg-[#DCE9FC]"
+                                  )}
+                                >
+                                  {opt.label}
+                                </button>
+                              )
+                            })}
+                          </div>
                         </div>
+                        {(!state.showMeStatus || state.showMeStatus === "NOT_REQUIRED") && (
+                          <p className="border-l-2 border-[#D97706] pl-3 text-xs font-semibold text-[#07164D]">
+                            Select one Show-Me observation before sealing.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

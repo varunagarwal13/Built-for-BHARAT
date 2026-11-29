@@ -118,8 +118,7 @@ export function buildWardShiftAuditCsv(receipts: readonly SessionRecord[]): stri
             : "INCOMPLETE"
     const politenessTrapCaught = integrity.ok ? isPolitenessTrapCaught(rec) : false
     const repairCycles = Array.isArray(p?.repairs) ? p.repairs.length : 0
-    const showMeStatus =
-      p?.showMeStatus ?? (p?.template?.requiresShowMeCheck ? "OBSERVED_SAFE" : "NOT_REQUIRED")
+    const showMeStatus = p?.showMeStatus ?? "NOT_REQUIRED"
     const elapsedSeconds = computeReceiptElapsedSeconds(rec)
     const sha256Prefix = typeof rec?.sha256 === "string" ? rec.sha256.slice(0, 12) : "invalid"
 
@@ -148,7 +147,7 @@ export function buildWardShiftAuditCsv(receipts: readonly SessionRecord[]): stri
   lines.push(
     [
       "SHIFT_SUMMARY",
-      `Total Discharges: ${kpi.totalDischarges}`,
+      `Rehearsal Receipts: ${kpi.totalDischarges}`,
       `First-Pass Green %: ${kpi.firstPassGreenPct}%`,
       `Politeness Catches: ${kpi.politenessCatches}`,
       `LAMA Count: ${kpi.lamaCount}`,

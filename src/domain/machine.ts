@@ -139,7 +139,7 @@ export interface RehearsalState {
   checkedClip: boolean
   dischargeType: DischargeType
   lamaRisksExplained: boolean
-  showMeStatus: ShowMeStatus
+  showMeStatus: ShowMeStatus | undefined
   followUp: FollowUp | null
   preparedCommit: PreparedCommit | null
   commitError: CommitError | null
@@ -240,8 +240,18 @@ export type RehearsalAction =
   | { type: "DISCARD_DRAFT"; targetFrame: "F1" | "F2"; tab?: "LIVE" | "EVALUATOR" }
   | { type: "CLEAR_NOTICE" }
 
-function defaultShowMeForTemplate(template: Template | null | undefined): ShowMeStatus {
-  return template?.requiresShowMeCheck ? "OBSERVED_SAFE" : "NOT_REQUIRED"
+function isSelectedShowMeStatus(
+  status: ShowMeStatus | undefined
+): status is Exclude<ShowMeStatus, "NOT_REQUIRED"> {
+  return (
+    status === "OBSERVED_SAFE" ||
+    status === "CORRECTED_AT_BEDSIDE" ||
+    status === "CAREGIVER_DEMO"
+  )
+}
+
+function defaultShowMeForTemplate(template: Template | null | undefined): ShowMeStatus | undefined {
+  return template?.requiresShowMeCheck === true ? undefined : "NOT_REQUIRED"
 }
 
 export function createInitialState(): RehearsalState {
@@ -408,6 +418,12 @@ export function canApproveAndSeal(
   if (state.dischargeType === "LAMA" && !state.lamaRisksExplained) {
     return { ok: false, reason: "Risks of leaving explained (NABH LAMA) must be checked before sealing" }
   }
+  if (state.template.requiresShowMeCheck === true && !isSelectedShowMeStatus(state.showMeStatus)) {
+    return {
+      ok: false,
+      reason: "Show-Me check (AHRQ) observation must be selected before sealing",
+    }
+  }
 
   if (state.mode === "LIVE") {
     if (!state.speechConsent) {
@@ -502,7 +518,10 @@ function buildCardSnapshot(template: Template): CardSnapshot {
 
 function resolveShowMeStatus(state: RehearsalState): ShowMeStatus {
   if (!state.template?.requiresShowMeCheck) return "NOT_REQUIRED"
-  return state.showMeStatus === "NOT_REQUIRED" ? "OBSERVED_SAFE" : state.showMeStatus
+  if (!isSelectedShowMeStatus(state.showMeStatus)) {
+    throw new Error("Show-Me check (AHRQ) observation must be selected before sealing")
+  }
+  return state.showMeStatus
 }
 
 /** Build a ReceiptPayload strictly guarded by the current reducer state and human timestamp. */
@@ -624,6 +643,9 @@ function preparedMatchesState(
       p.clip === null &&
       p.clipDisposition === "ASSISTED"
     )
+  }
+  if (state.template?.requiresShowMeCheck === true && !isSelectedShowMeStatus(state.showMeStatus)) {
+    return false
   }
   if (
     p.acceptedA !== state.acceptedA ||
@@ -809,6 +831,7 @@ export function rehearsalReducer(
         voiceState: "a_ready",
         opToken: state.opToken + 1,
         pausedSegments: [],
+        showMeStatus: defaultShowMeForTemplate(state.template),
         captureError: null,
         notice: null,
       }
@@ -1382,7 +1405,9 @@ export function rehearsalReducer(
 
     case "SET_SHOW_ME_STATUS": {
       if (state.frame !== "F6" || state.voiceState !== "nurse_review") return state
-      if (!state.template?.requiresShowMeCheck || action.status === "NOT_REQUIRED") return state
+      if (!state.template?.requiresShowMeCheck || !isSelectedShowMeStatus(action.status)) {
+        return state
+      }
       return {
         ...state,
         showMeStatus: action.status,

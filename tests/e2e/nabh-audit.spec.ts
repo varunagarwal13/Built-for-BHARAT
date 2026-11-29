@@ -132,27 +132,48 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     await omitBtn.click()
     await page.getByRole("button", { name: "Decline recording", exact: true }).click()
 
-    // F6 Clinical Review: Show-Me check (AHRQ) + LAMA checkbox gate
+    // F6 Clinical Review: explicit Show-Me gate (unselected initially) + LAMA checkbox gate
     await expect(page.locator('main[data-frame="F6"]')).toHaveAttribute("data-voice-state", "nurse_review")
     await expect(page.getByText("Show-Me check (AHRQ)")).toBeVisible()
-    await page.getByRole("radio", { name: "Corrected at bedside", exact: true }).click()
-    await page.getByRole("radio", { name: "LAMA", exact: true }).click()
+    await expect(page.getByText("Select one Show-Me observation before sealing.")).toBeVisible()
+    for (const label of ["Observed safely", "Corrected at bedside", "Caregiver demo"]) {
+      await expect(page.getByRole("radio", { name: label, exact: true })).toHaveAttribute("aria-checked", "false")
+    }
 
-    await page.getByRole("checkbox", { name: "I checked the answers", exact: true }).check()
     const approveBtn = page.getByRole("button", { name: "Approve & Seal", exact: true })
+    await page.getByRole("checkbox", { name: "I checked the answers", exact: true }).check()
     await expect(approveBtn).toBeDisabled()
 
+    await page.getByRole("radio", { name: "LAMA", exact: true }).click()
+    await expect(approveBtn).toBeDisabled()
     await page
       .getByRole("checkbox", {
         name: "Risks of leaving explained to patient/attendant (NABH LAMA)",
         exact: true,
       })
       .check()
+    // LAMA checked + answers checked STILL disabled until Show-Me option is explicitly selected
+    await expect(approveBtn).toBeDisabled()
+
+    await page.getByRole("radio", { name: "Corrected at bedside", exact: true }).click()
+    await expect(page.getByText("Select one Show-Me observation before sealing.")).toHaveCount(0)
     await expect(approveBtn).toBeEnabled()
     await approveBtn.click()
 
     await expect(page.locator('main[data-frame="F7"]')).toHaveAttribute("data-voice-state", "closed")
     await expect(page).toHaveURL(/\/receipt\/[0-9a-f]{32}$/)
+
+    // Downloaded JSON exports exact chosen showMeStatus
+    const [jsonDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Download receipt", exact: true }).click(),
+    ])
+    const jsonOut = testInfo.outputPath("eye-drop-corrected-receipt.json")
+    await jsonDownload.saveAs(jsonOut)
+    const jsonObj = JSON.parse(fs.readFileSync(jsonOut, "utf8")) as {
+      payload?: { showMeStatus?: string }
+    }
+    expect(jsonObj.payload?.showMeStatus).toBe("CORRECTED_AT_BEDSIDE")
 
     // Return to F2 and verify Saved receipts Ward Audit CSV export
     await page.getByRole("button", { name: "New rehearsal", exact: true }).click()
@@ -171,6 +192,8 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     const csvText = rawBytes.toString("utf8")
     expect(csvText.charCodeAt(0)).toBe(0xfeff)
     expect(csvText).toContain("SHIFT_SUMMARY")
+    expect(csvText).toContain("Rehearsal Receipts:")
+    expect(csvText).not.toContain("Total Discharges")
     expect(csvText).toContain("LAMA")
     expect(csvText).toContain("CORRECTED_AT_BEDSIDE")
     expect(csvText).not.toMatch(/\bundefined\b/)
@@ -536,5 +559,78 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     await expect(
       page.locator('[data-custom-card-row="true"]', { hasText: "Session Fallback Med" })
     ).toBeVisible()
+  })
+
+  test("6. Cross-session reset isolation clears prior Show-Me observation on next eye_drop rehearsal", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(createMockAsrInitScript([]), [
+      "ek boond subah shaam, paani se aankh mat dhona",
+      "aankh nahi dhoongi, nurse se poochhungi",
+      "ek boond subah shaam, paani se aankh mat dhona",
+      "aankh nahi dhoongi, nurse se poochhungi",
+    ])
+
+    const completeEyeDropToF6 = async () => {
+      await page.getByRole("button", { name: "Eye-drop card", exact: true }).click()
+      await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
+      await page.getByRole("radio", { name: "Elder Self", exact: true }).click()
+      await page.getByRole("checkbox", { name: "Allow browser speech for this sample", exact: true }).check()
+      await page.getByRole("button", { name: "Start practice", exact: true }).click()
+
+      await page.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
+      await expect(page.getByText("ek boond subah shaam", { exact: false })).toBeVisible()
+      await page.getByRole("button", { name: "Jawab poora", exact: true }).click()
+      await page.getByRole("button", { name: "Agla sawaal", exact: true }).click()
+
+      await page.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
+      await expect(page.getByText("aankh nahi dhoongi", { exact: false })).toBeVisible()
+      await page.getByRole("button", { name: "Jawab poora", exact: true }).click()
+      await expect(page.locator('main[data-frame="F5"]')).toHaveAttribute("data-voice-state", "b_review")
+      await page.waitForTimeout(250)
+      await page.getByRole("button", { name: "Prepare reminder", exact: true }).click()
+      await page.getByRole("button", { name: "Continue without clip", exact: true }).click()
+      await page.getByRole("button", { name: "Decline recording", exact: true }).click()
+      await expect(page.locator('main[data-frame="F6"]')).toHaveAttribute("data-voice-state", "nurse_review")
+    }
+
+    await page.goto("http://localhost:3000/console")
+    await completeEyeDropToF6()
+
+    // Session 1 selects CORRECTED_AT_BEDSIDE and seals
+    await page.getByRole("radio", { name: "Corrected at bedside", exact: true }).click()
+    await page.getByRole("checkbox", { name: "I checked the answers", exact: true }).check()
+    await page.getByRole("button", { name: "Approve & Seal", exact: true }).click()
+    await expect(page.locator('main[data-frame="F7"]')).toHaveAttribute("data-voice-state", "closed")
+
+    // Start Session 2 on eye_drop and confirm prior Show-Me selection did NOT leak
+    await page.getByRole("button", { name: "New rehearsal", exact: true }).click()
+    await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+    await completeEyeDropToF6()
+
+    for (const label of ["Observed safely", "Corrected at bedside", "Caregiver demo"]) {
+      await expect(page.getByRole("radio", { name: label, exact: true })).toHaveAttribute("aria-checked", "false")
+    }
+    await expect(page.getByText("Select one Show-Me observation before sealing.")).toBeVisible()
+    await page.getByRole("checkbox", { name: "I checked the answers", exact: true }).check()
+    const approveBtn = page.getByRole("button", { name: "Approve & Seal", exact: true })
+    await expect(approveBtn).toBeDisabled()
+
+    await page.getByRole("radio", { name: "Observed safely", exact: true }).click()
+    await expect(approveBtn).toBeEnabled()
+    await approveBtn.click()
+    await expect(page.locator('main[data-frame="F7"]')).toHaveAttribute("data-voice-state", "closed")
+
+    const [jsonDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Download receipt", exact: true }).click(),
+    ])
+    const jsonOut = testInfo.outputPath("eye-drop-observed-receipt.json")
+    await jsonDownload.saveAs(jsonOut)
+    const jsonObj = JSON.parse(fs.readFileSync(jsonOut, "utf8")) as {
+      payload?: { showMeStatus?: string }
+    }
+    expect(jsonObj.payload?.showMeStatus).toBe("OBSERVED_SAFE")
   })
 })
