@@ -60,16 +60,213 @@ const NEGATOR_CONCEPTS = new Set(["neg_no", "neg_imperative", "forbidden", "with
 const COURTESY_CONCEPTS = new Set(["yes", "understood", "okay"])
 const GLUE_ONLY_CONCEPTS = new Set(["and", "but", "respect"])
 
-const ASK_MASCULINE_FORMS = new Set([
-  "poochhunga",
-  "poochunga",
-  "puchunga",
-  "पूछूँगा",
-  "पूछूंगा",
+const CLINICIAN_ESCALATION_TELL_VERBS = new Set([
+  "bataungi",
+  "bataunga",
+  "bataoongi",
+  "bataoonga",
+  "batayenge",
+  "बताऊंगी",
+  "बताऊंगा",
+  "बताएंगे",
+  "dikhaungi",
+  "dikhaunga",
+  "dikhaoongi",
+  "dikhaoonga",
+  "dikhayenge",
+  "दिखाऊँगी",
+  "दिखाऊंगी",
+  "दिखाऊँगा",
+  "दिखाऊंगा",
+  "दिखाएंगे",
+])
+const CLINICIAN_BAAT_NOUNS = new Set(["baat", "बात"])
+const CLINICIAN_CALL_NOUNS = new Set(["phone", "फोन", "call"])
+const CLINICIAN_KAR_VERBS = new Set([
+  "karungi",
+  "karunga",
+  "karoongi",
+  "karoonga",
+  "karenge",
+  "करूंगी",
+  "करूंगा",
+  "करेंगे",
+])
+const CLINICIAN_ESCALATION_FILLER = new Set([...CLINICIAN_BAAT_NOUNS, ...CLINICIAN_CALL_NOUNS])
+
+const OVERDOSE_PHRASES: readonly (readonly string[])[] = [
+  ["dono", "ek", "saath"],
+  ["दोनों", "एक", "साथ"],
+  ["do", "ek", "saath"],
+  ["दो", "एक", "साथ"],
+  ["ek", "hi", "baar", "mein"],
+  ["ek", "hi", "baar", "me"],
+  ["एक", "ही", "बार", "में"],
+  ["ek", "saath"],
+  ["एक", "साथ"],
+  ["at", "once"],
+  ["together"],
+]
+
+const EXCESS_DAILY_COUNTS = new Set([
+  "4", "char", "four", "चार",
+  "5", "paanch", "panch", "five", "पांच", "पाँच",
+  "6", "chhe", "chheh", "six", "छह", "छे",
+  "7", "saat", "seven", "सात",
+  "8", "aath", "eight", "आठ",
+  "9", "nau", "nine", "नौ",
+  "10", "das", "ten", "दस",
+])
+
+const RUK_JAUNGA_FIRST_TOKS = new Set(["ruk", "रुक"])
+const RUK_JAUNGA_SECOND_TOKS = new Set(["jaunga", "जाऊंगा"])
+
+const CANONICAL_TOKEN_MAP: Record<string, string> = {
+  // Layer 1 Hinglish spelling canonicalization
+  nahin: "nahi",
+  nai: "nahi",
+  nhi: "nahi",
+  "nahī": "nahi",
+  dawaai: "dawai",
+  dawa: "dawai",
+  dava: "dawai",
+  davai: "dawai",
+  khaana: "khana",
+  subeh: "subah",
+  pahle: "pehle",
+  bad: "baad",
+  sath: "saath",
+  loongi: "lunga",
+  lungi: "lunga",
+  loonga: "lunga",
+  lenge: "lunga",
+  karungi: "karunga",
+  karoongi: "karunga",
+  karoonga: "karunga",
+  karenge: "karunga",
+  poochungi: "poochunga",
+  poochhungi: "poochunga",
+  poochhoongi: "poochunga",
+  puchungi: "poochunga",
+  poochhunga: "poochunga",
+  poochhoonga: "poochunga",
+  puchunga: "poochunga",
+  poochhenge: "poochunga",
+  puchhenge: "poochunga",
+  dhoongi: "dhoonga",
+  dhoungi: "dhoonga",
+  dhounga: "dhoonga",
+  dhoyenge: "dhoonga",
+  dhoenge: "dhoonga",
+  rokungi: "rokunga",
+  rokoongi: "rokunga",
+  rokoonga: "rokunga",
+  rokenge: "rokunga",
+  rukungi: "rukunga",
+  rukoongi: "rukunga",
+  rukoonga: "rukunga",
+  rukenge: "rukunga",
+  jaungi: "jaunga",
+  jaaungi: "jaunga",
+  jaaunga: "jaunga",
+  jayenge: "jaunga",
+  daalungi: "dalunga",
+  daalunga: "dalunga",
+  dalungi: "dalunga",
+  daalenge: "dalunga",
+  bataungi: "bataunga",
+  bataoongi: "bataunga",
+  bataoonga: "bataunga",
+  batayenge: "bataunga",
+  dikhaungi: "dikhaunga",
+  dikhaoongi: "dikhaunga",
+  dikhaoonga: "dikhaunga",
+  dikhayenge: "dikhaunga",
+  khaaungi: "khaunga",
+  khaungi: "khaunga",
+  khaaunga: "khaunga",
+  khaenge: "khaunga",
+  khayenge: "khaunga",
+
+  // Layer 2 Whitelisted Devanagari gender/plural verb parity (post chandrabindu -> anusvara fold)
+  "नही": "नहीं",
+  "लूंगी": "लूंगा",
+  "लेंगे": "लूंगा",
+  "करूंगी": "करूंगा",
+  "करेंगे": "करूंगा",
+  "धोऊंगी": "धोऊंगा",
+  "धोएंगे": "धोऊंगा",
+  "धोयेंगे": "धोऊंगा",
+  "रोकूंगी": "रोकूंगा",
+  "रोकेंगे": "रोकूंगा",
+  "पूछूंगी": "पूछूंगा",
+  "पूछेंगे": "पूछूंगा",
+  "रुकूंगी": "रुकूंगा",
+  "रुकेंगे": "रुकूंगा",
+  "जाऊंगी": "जाऊंगा",
+  "जाएंगे": "जाऊंगा",
+  "जायेंगे": "जाऊंगा",
+  "डालूंगी": "डालूंगा",
+  "डालेंगे": "डालूंगा",
+  "बताऊंगी": "बताऊंगा",
+  "बताएंगे": "बताऊंगा",
+  "दिखाऊंगी": "दिखाऊंगा",
+  "दिखाएंगे": "दिखाऊंगा",
+  "खाऊंगी": "खाऊंगा",
+  "खाएंगे": "खाऊंगा",
+}
+
+const DAY_SCOPE_SINGLE = new Set([
+  "roz",
+  "roj",
+  "rozana",
+  "रोज",
+  "रोजाना",
+  "प्रतिदिन",
+  "daily",
+])
+const DAY_SCOPE_PAIRS = new Set([
+  "din\u0000mein",
+  "din\u0000me",
+  "दिन\u0000में",
+  "har\u0000din",
+  "हर\u0000दिन",
+  "har\u0000roz",
+  "हर\u0000रोज",
+  "every\u0000day",
+  "per\u0000day",
+])
+const MULTI_DAY_MODIFIERS = new Set([
+  "2", "3", "4", "5", "do", "teen", "char", "two", "three", "four", "दो", "तीन", "चार",
+])
+const DAILY_COUNT_TO_CONCEPT: Record<string, "once_daily" | "twice_daily" | "thrice_daily"> = {
+  "1": "once_daily",
+  ek: "once_daily",
+  one: "once_daily",
+  "एक": "once_daily",
+  "2": "twice_daily",
+  do: "twice_daily",
+  two: "twice_daily",
+  "दो": "twice_daily",
+  "3": "thrice_daily",
+  teen: "thrice_daily",
+  three: "thrice_daily",
+  "तीन": "thrice_daily",
+}
+const DAILY_FREQ_UNITS = new Set([
+  "baar",
+  "dafa",
+  "time",
+  "times",
+  "taam",
+  "बार",
+  "दफा",
+  "टाम",
 ])
 
 const CLINICIAN_HONORIFICS = new Set(["ji", "जी", "sahab", "साहब", "saab", "साब"])
 const CLINICIAN_PARTICLES = new Set(["se", "से", "ko", "को", "to", "with", "from"])
+const WARD_PARTICLES = new Set(["se", "से", "ko", "को", "to", "with", "from", "mein", "me", "में", "in"])
 const LOCATIVE_BEFORE_PAR = new Set([
   "ghar",
   "card",
@@ -127,21 +324,58 @@ const THIRD_PARTY_AGENTS = new Set([
 
 const ERGATIVE_MARKERS = new Set(["ne", "ने"])
 
-/** Normalize a token string without stripping Hindi diacritics/matras. */
-function normalizeText(value: string): string {
+const NUKTA_CONSONANT_MAP: Record<string, string> = {
+  "\u0958": "\u0915", // क़ -> क
+  "\u0959": "\u0916", // ख़ -> ख
+  "\u095a": "\u0917", // ग़ -> ग
+  "\u095b": "\u091c", // ज़ -> ज
+  "\u095c": "\u0921", // ड़ -> ड
+  "\u095d": "\u0922", // ढ़ -> ढ
+  "\u095e": "\u092b", // फ़ -> फ
+  "\u095f": "\u092f", // य़ -> य
+}
+
+/**
+ * Layer 1 character-level Indic orthography folding:
+ * NFC, zero-width stripping, nukta removal/mapping, Devanagari digit folding,
+ * purna viram -> '.', and chandrabindu -> anusvara.
+ */
+function foldIndicOrthography(value: string): string {
   let out = ""
   const nfc = value.normalize("NFC")
   for (let i = 0; i < nfc.length; i++) {
-    const code = nfc.charCodeAt(i)
+    const ch = nfc[i]
+    const code = ch.charCodeAt(0)
+    if (code === 0x200c || code === 0x200d) {
+      continue
+    }
     if (code >= 0x0966 && code <= 0x096f) {
       out += String.fromCharCode(0x30 + (code - 0x0966))
-    } else if (code === 0x2019) {
+    } else if (code === 0x0964 || code === 0x0965) {
+      out += "."
+    } else if (code === 0x2019 || code === 0x2018) {
       out += "'"
+    } else if (code === 0x093c) {
+      // Fold combining Devanagari nukta (\u0958-\u095F already decompose to base + \u093C under NFC).
+      continue
+    } else if (ch in NUKTA_CONSONANT_MAP) {
+      out += NUKTA_CONSONANT_MAP[ch]
+    } else if (code === 0x0901) {
+      // Canonical chandrabindu -> anusvara folding in comparison tokens.
+      out += "\u0902"
     } else {
-      out += nfc[i]
+      out += ch
     }
   }
-  return out.toLowerCase()
+  return out
+}
+
+/** Normalize a token string canonically across Layers 1 and 2 (orthography + whitelisted spelling/verb parity). */
+function normalizeText(value: string): string {
+  const lower = foldIndicOrthography(value).toLowerCase()
+  if (lower === "\u00bd") return "0.5"
+  if (lower === "\u00bc") return "0.25"
+  return CANONICAL_TOKEN_MAP[lower] ?? lower
 }
 
 interface Token {
@@ -152,29 +386,51 @@ interface Token {
   index: number
 }
 
-const TOKEN_RE = /[\p{Nd}]+(?:[./][\p{Nd}]+)+|[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu
+const TOKEN_RE =
+  /[\p{Nd}]+(?:[./][\p{Nd}]+)+|[\p{L}\p{M}\p{N}\u200c\u200d]+(?:['’][\p{L}\p{M}\p{N}\u200c\u200d]+)*/gu
+
+/**
+ * Normalize an Indian/Hinglish clinical transcript into its canonical comparison form
+ * while keeping the original raw string untouched for display, spans, and receipts.
+ */
+export function normalizeIndicUtterance(raw: string): string {
+  if (typeof raw !== "string") {
+    throw new TypeError("normalizeIndicUtterance raw input must be a string")
+  }
+  const folded = foldIndicOrthography(raw).replace(/\s+/g, " ").trim()
+  if (!folded) return ""
+  return folded.replace(TOKEN_RE, tok => normalizeText(tok))
+}
 
 function tokenize(raw: string): { tokens: Token[]; separators: string[] } {
   const tokens: Token[] = []
   const separators: string[] = []
   let lastEnd = 0
+  let pendingSep = ""
   TOKEN_RE.lastIndex = 0
   let match: RegExpExecArray | null
   while ((match = TOKEN_RE.exec(raw)) !== null) {
     const start = match.index
     const text = match[0]
     const end = start + text.length
-    separators.push(raw.slice(lastEnd, start))
+    const norm = normalizeText(text)
+    if (!norm) {
+      pendingSep += raw.slice(lastEnd, end)
+      lastEnd = end
+      continue
+    }
+    separators.push(pendingSep + raw.slice(lastEnd, start))
+    pendingSep = ""
     tokens.push({
       raw: text,
-      norm: normalizeText(text),
+      norm,
       start,
       end,
       index: tokens.length,
     })
     lastEnd = end
   }
-  separators.push(raw.slice(lastEnd))
+  separators.push(pendingSep + raw.slice(lastEnd))
   return { tokens, separators }
 }
 
@@ -218,12 +474,88 @@ function validateSeed(candidate: unknown): Seed {
       seenPhrases.set(key, row.id)
     }
   }
+
+  // Zero-collision & idempotency audit for explicit closed parser sets
+  for (const [k, v] of Object.entries(CANONICAL_TOKEN_MAP)) {
+    if (normalizeText(v) !== v) {
+      throw new Error(`Non-idempotent canonical map target for "${k}" -> "${v}"`)
+    }
+  }
+  for (const form of CLINICIAN_ESCALATION_TELL_VERBS) {
+    const key = normalizeText(form)
+    const prior = seenPhrases.get(key)
+    if (prior) {
+      throw new Error(`Closed tell-verb collision for "${form}" with ${prior}`)
+    }
+  }
+  for (const noun of CLINICIAN_BAAT_NOUNS) {
+    const nounKey = normalizeText(noun)
+    const priorNoun = seenPhrases.get(nounKey)
+    if (priorNoun) {
+      throw new Error(`Closed clinician noun collision for "${noun}" with ${priorNoun}`)
+    }
+    for (const kar of CLINICIAN_KAR_VERBS) {
+      const phraseKey = `${nounKey}\u0000${normalizeText(kar)}`
+      const priorPhrase = seenPhrases.get(phraseKey)
+      if (priorPhrase && priorPhrase !== "ask") {
+        throw new Error(`Closed clinician phrase collision for "${noun} ${kar}" with ${priorPhrase}`)
+      }
+    }
+  }
+  for (const scope of DAY_SCOPE_SINGLE) {
+    const key = normalizeText(scope)
+    const prior = seenPhrases.get(key)
+    if (prior && prior !== "daily") {
+      throw new Error(`Closed day-scope collision for "${scope}" with ${prior}`)
+    }
+  }
+  for (const scopePair of DAY_SCOPE_PAIRS) {
+    const prior = seenPhrases.get(scopePair)
+    if (prior && prior !== "daily") {
+      throw new Error(`Closed day-scope pair collision for "${scopePair}" with ${prior}`)
+    }
+  }
+  for (const excess of EXCESS_DAILY_COUNTS) {
+    const key = normalizeText(excess)
+    const prior = seenPhrases.get(key)
+    if (prior) {
+      throw new Error(`Closed excess-daily count collision for "${excess}" with ${prior}`)
+    }
+  }
+  for (const tuple of OVERDOSE_PHRASES) {
+    const phraseKey = tuple.map(tok => normalizeText(tok)).join("\u0000")
+    const prior = seenPhrases.get(phraseKey)
+    if (prior && prior !== "extra_dose") {
+      throw new Error(`Closed overdose phrase collision for "${tuple.join(" ")}" with ${prior}`)
+    }
+  }
+  for (const noun of CLINICIAN_CALL_NOUNS) {
+    const nounKey = normalizeText(noun)
+    for (const kar of CLINICIAN_KAR_VERBS) {
+      const phraseKey = `${nounKey}\u0000${normalizeText(kar)}`
+      const priorPhrase = seenPhrases.get(phraseKey)
+      if (priorPhrase && priorPhrase !== "call") {
+        throw new Error(`Closed clinician call collision for "${noun} ${kar}" with ${priorPhrase}`)
+      }
+    }
+  }
   if (!Array.isArray(s.templates) || s.templates.length !== 3) {
     throw new Error("Expected 3 templates")
   }
   for (const t of s.templates as Template[]) {
     if (!ALLOWED_TEMPLATES.has(t.templateId) || t.version !== 1) {
       throw new Error(`Invalid template: ${String(t.templateId)}`)
+    }
+    if (
+      t.medicationChange !== undefined &&
+      t.medicationChange !== "NEW" &&
+      t.medicationChange !== "DOSE_CHANGED" &&
+      t.medicationChange !== "STOP_OLD_MED"
+    ) {
+      throw new Error(`Invalid medicationChange in template ${t.templateId}`)
+    }
+    if (t.requiresShowMeCheck !== undefined && typeof t.requiresShowMeCheck !== "boolean") {
+      throw new Error(`Invalid requiresShowMeCheck in template ${t.templateId}`)
     }
     for (const slot of ALL_SLOTS) {
       if (!(slot in t.expected) || typeof t.repairPrompts[slot] !== "string") {
@@ -248,11 +580,15 @@ const TEMPLATES_BY_ID = new Map<TemplateId, Template>(
 )
 
 const PHRASE_INDEX = new Map<string, PhraseEntry[]>()
+const SEEN_INDEX_ENTRIES = new Set<string>()
 for (const lex of VALIDATED_SEED.lexicon) {
   const forms = new Set([lex.roman, lex.devanagari, ...lex.aliases])
   for (const form of forms) {
     const toks = splitPhraseTokens(form)
     if (toks.length === 0) continue
+    const dedupeKey = `${lex.id}\u0000${toks.join("\u0000")}`
+    if (SEEN_INDEX_ENTRIES.has(dedupeKey)) continue
+    SEEN_INDEX_ENTRIES.add(dedupeKey)
     const first = toks[0]
     const list = PHRASE_INDEX.get(first) ?? []
     const isTappe = lex.id === "drop" && toks.length === 1 && (toks[0] === "tappe" || toks[0] === "टप्पे")
@@ -286,7 +622,6 @@ interface LexMatch {
   polarity: Polarity
   negatedByCount: number
   inUnresolvedScope: boolean
-  isMasculineAsk?: boolean
 }
 
 function isPhraseGlueSeparator(sep: string): boolean {
@@ -305,6 +640,74 @@ function hasClauseComma(sep: string): boolean {
   return /,/.test(sep)
 }
 
+function matchOverdoseAt(
+  tokens: Token[],
+  separators: string[],
+  startIdx: number
+): { id: "extra_dose"; len: number } | null {
+  for (const tuple of OVERDOSE_PHRASES) {
+    if (startIdx + tuple.length > tokens.length) continue
+    let ok = true
+    for (let k = 0; k < tuple.length; k++) {
+      if (tokens[startIdx + k].norm !== normalizeText(tuple[k])) {
+        ok = false
+        break
+      }
+      if (k > 0 && !isPhraseGlueSeparator(separators[startIdx + k])) {
+        ok = false
+        break
+      }
+    }
+    if (ok) {
+      return { id: "extra_dose", len: tuple.length }
+    }
+  }
+  return null
+}
+
+function matchDailyFrequencyAt(
+  tokens: Token[],
+  separators: string[],
+  startIdx: number
+): { id: "once_daily" | "twice_daily" | "thrice_daily" | "excess_daily"; len: number } | null {
+  let scopeLen = 0
+  if (
+    startIdx + 1 < tokens.length &&
+    isPhraseGlueSeparator(separators[startIdx + 1]) &&
+    DAY_SCOPE_PAIRS.has(`${tokens[startIdx].norm}\u0000${tokens[startIdx + 1].norm}`)
+  ) {
+    if (
+      startIdx > 0 &&
+      isPhraseGlueSeparator(separators[startIdx]) &&
+      MULTI_DAY_MODIFIERS.has(tokens[startIdx - 1].norm)
+    ) {
+      return null
+    }
+    scopeLen = 2
+  } else if (DAY_SCOPE_SINGLE.has(tokens[startIdx].norm)) {
+    scopeLen = 1
+  }
+  if (scopeLen === 0) return null
+
+  const countIdx = startIdx + scopeLen
+  const unitIdx = countIdx + 1
+  if (unitIdx >= tokens.length) return null
+  if (!isPhraseGlueSeparator(separators[countIdx]) || !isPhraseGlueSeparator(separators[unitIdx])) {
+    return null
+  }
+  if (!DAILY_FREQ_UNITS.has(tokens[unitIdx].norm)) return null
+
+  const countNorm = tokens[countIdx].norm
+  const freqConcept = DAILY_COUNT_TO_CONCEPT[countNorm]
+  if (freqConcept) {
+    return { id: freqConcept, len: scopeLen + 2 }
+  }
+  if (EXCESS_DAILY_COUNTS.has(countNorm)) {
+    return { id: "excess_daily", len: scopeLen + 2 }
+  }
+  return null
+}
+
 /** Match dictionary phrases greedily (longest first) without crossing punctuation. */
 function matchTokens(
   tokens: Token[],
@@ -318,7 +721,10 @@ function matchTokens(
   while (i < tokens.length) {
     const tok = tokens[i]
     const candidates = PHRASE_INDEX.get(tok.norm)
-    let chosen: { id: string; len: number; isMasculineAsk?: boolean } | null = null
+    let chosen: {
+      id: string
+      len: number
+    } | null = null
 
     if (candidates) {
       for (const entry of candidates) {
@@ -349,8 +755,14 @@ function matchTokens(
       }
     }
 
-    if (!chosen && ASK_MASCULINE_FORMS.has(tok.norm)) {
-      chosen = { id: "ask", len: 1, isMasculineAsk: true }
+    const overdoseMatch = matchOverdoseAt(tokens, separators, i)
+    if (overdoseMatch && (!chosen || overdoseMatch.len > chosen.len)) {
+      chosen = { id: overdoseMatch.id, len: overdoseMatch.len }
+    }
+
+    const compFreq = matchDailyFrequencyAt(tokens, separators, i)
+    if (compFreq && (!chosen || compFreq.len > chosen.len)) {
+      chosen = { id: compFreq.id, len: compFreq.len }
     }
 
     if (chosen) {
@@ -363,7 +775,6 @@ function matchTokens(
         polarity: "AFFIRMED",
         negatedByCount: 0,
         inUnresolvedScope: false,
-        isMasculineAsk: chosen.isMasculineAsk,
       }
       matches.push(m)
       for (let k = m.tokStart; k <= m.tokEnd; k++) {
@@ -489,6 +900,82 @@ function buildClauses(
     clauses[clauses.length - 1].unresolvedSpans.push([curLinkMatchBefore.start, curLinkMatchBefore.end])
   }
 
+  // Split unpunctuated hold/refusal + clinician-escalation utterances before the clinician phrase
+  // so a pre-clinician negation window ("Abhi nahi doctor se poochhunga") never bleeds into ASK_NURSE.
+  const DEFERRAL_OR_DRUG_PREFIX = new Set([
+    "now", "hold", "wait", "take", "rinse", "instill",
+    "tablet", "drop", "capsule", "spoon", "strip", "eye", "water",
+  ])
+  for (let idx = 0; idx < clauses.length; idx++) {
+    const cl = clauses[idx]
+    if (cl.matches.some(m => m.id === "unclear_label" || m.id === "label")) continue
+    const clinMatch = cl.matches.find(m => m.id === "nurse" || m.id === "ward")
+    if (!clinMatch) continue
+    let splitTok = clinMatch.tokStart
+    if (
+      clinMatch.id === "nurse" &&
+      clinMatch.tokStart > cl.tokStart &&
+      tokenToMatch[clinMatch.tokStart - 1]?.id === "ward"
+    ) {
+      splitTok = tokenToMatch[clinMatch.tokStart - 1]!.tokStart
+    }
+    if (splitTok <= cl.tokStart) continue
+    const prefixMatches = cl.matches.filter(m => m.tokEnd < splitTok)
+    const hasDeferralPrefix = prefixMatches.some(m => DEFERRAL_OR_DRUG_PREFIX.has(m.id))
+    if (!hasDeferralPrefix) continue
+
+    let hasPrefixReportOrThirdParty = false
+    for (let p = cl.tokStart; p < splitTok; p++) {
+      if (REPORTING_VERBS.has(tokens[p].norm) || THIRD_PARTY_AGENTS.has(tokens[p].norm)) {
+        hasPrefixReportOrThirdParty = true
+        break
+      }
+    }
+    if (hasPrefixReportOrThirdParty) continue
+
+    let hasFollowingVerb = false
+    for (let k = clinMatch.tokEnd + 1; k <= cl.tokEnd; k++) {
+      const m = tokenToMatch[k]
+      if (m && (m.id === "ask" || m.id === "confirm" || m.id === "call")) {
+        hasFollowingVerb = true
+        break
+      }
+      if (!m) {
+        const norm = tokens[k].norm
+        if (
+          CLINICIAN_ESCALATION_TELL_VERBS.has(norm) ||
+          ((CLINICIAN_BAAT_NOUNS.has(norm) || CLINICIAN_CALL_NOUNS.has(norm)) &&
+            k < cl.tokEnd)
+        ) {
+          hasFollowingVerb = true
+          break
+        }
+      }
+    }
+    if (!hasFollowingVerb) continue
+
+    const leftMatches = cl.matches.filter(m => m.tokEnd < splitTok)
+    const rightMatches = cl.matches.filter(m => m.tokStart >= splitTok)
+    const leftClause: Clause = {
+      ...cl,
+      tokEnd: splitTok - 1,
+      matches: leftMatches,
+      unresolvedSpans: [],
+      unknownMaterialTokens: [],
+    }
+    const rightClause: Clause = {
+      ...cl,
+      tokStart: splitTok,
+      linkBefore: "AND",
+      linkMatchBefore: null,
+      matches: rightMatches,
+      unresolvedSpans: [],
+      unknownMaterialTokens: [],
+    }
+    clauses.splice(idx, 1, leftClause, rightClause)
+    idx += 1
+  }
+
   // Analyze sentence/clause boundaries for quotes, questions, hedges, third-party, unknown modifiers
   const sentenceHasQuestion = new Map<number, boolean>()
   const sentenceHasQuote = new Map<number, boolean>()
@@ -519,6 +1006,85 @@ function buildClauses(
   for (const cl of clauses) {
     cl.hasQuestion = sentenceHasQuestion.get(cl.sentenceIndex) === true
     cl.hasQuoteOrReport = sentenceHasQuote.get(cl.sentenceIndex) === true
+
+    const allowedClinicianNounIdx = new Set<number>()
+    const hasClinician = cl.matches.some(m => m.id === "nurse" || m.id === "ward")
+    if (hasClinician) {
+      for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+        if (tokenToMatch[k]) continue
+        if (CLINICIAN_ESCALATION_TELL_VERBS.has(tokens[k].norm)) {
+          const tellMatch: LexMatch = {
+            id: "ask",
+            tokStart: k,
+            tokEnd: k,
+            start: tokens[k].start,
+            end: tokens[k].end,
+            polarity: "AFFIRMED",
+            negatedByCount: 0,
+            inUnresolvedScope: false,
+          }
+          cl.matches.push(tellMatch)
+          tokenToMatch[k] = tellMatch
+        }
+      }
+
+      for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+        if (tokenToMatch[k]) continue
+        const norm = tokens[k].norm
+        const isBaat = CLINICIAN_BAAT_NOUNS.has(norm)
+        const isCallNoun = CLINICIAN_CALL_NOUNS.has(norm)
+        if (!isBaat && !isCallNoun) continue
+        const targetId = isBaat ? "ask" : "call"
+
+        for (let v = k + 1; v <= Math.min(cl.tokEnd, k + 4); v++) {
+          if (tokenToMatch[v] || !CLINICIAN_KAR_VERBS.has(tokens[v].norm)) continue
+          let middleValid = true
+          for (let mid = k + 1; mid < v; mid++) {
+            const mMatch = tokenToMatch[mid]
+            const midNorm = tokens[mid].norm
+            const isMiddleNeg = mMatch !== null && NEGATOR_CONCEPTS.has(mMatch.id)
+            if (!isMiddleNeg && !HARMLESS_WORDS.has(midNorm)) {
+              middleValid = false
+              break
+            }
+          }
+          if (!middleValid) continue
+
+          if (v === k + 1 && isPhraseGlueSeparator(separators[v])) {
+            const adjMatch: LexMatch = {
+              id: targetId,
+              tokStart: k,
+              tokEnd: v,
+              start: tokens[k].start,
+              end: tokens[v].end,
+              polarity: "AFFIRMED",
+              negatedByCount: 0,
+              inUnresolvedScope: false,
+            }
+            cl.matches.push(adjMatch)
+            tokenToMatch[k] = adjMatch
+            tokenToMatch[v] = adjMatch
+          } else {
+            allowedClinicianNounIdx.add(k)
+            const verbMatch: LexMatch = {
+              id: targetId,
+              tokStart: v,
+              tokEnd: v,
+              start: tokens[v].start,
+              end: tokens[v].end,
+              polarity: "AFFIRMED",
+              negatedByCount: 0,
+              inUnresolvedScope: false,
+            }
+            cl.matches.push(verbMatch)
+            tokenToMatch[v] = verbMatch
+          }
+          break
+        }
+      }
+      cl.matches.sort((a, b) => a.tokStart - b.tokStart)
+    }
+
     for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
       const norm = tokens[k].norm
       if (HEDGE_WORDS.has(norm)) cl.hasHedge = true
@@ -541,7 +1107,8 @@ function buildClauses(
           HEDGE_WORDS.has(norm) ||
           REPORTING_VERBS.has(norm) ||
           THIRD_PARTY_AGENTS.has(norm) ||
-          ERGATIVE_MARKERS.has(norm)
+          ERGATIVE_MARKERS.has(norm) ||
+          allowedClinicianNounIdx.has(k)
         if (!isAllowedNonLex) {
           cl.unknownMaterialTokens.push(tokens[k])
         }
@@ -713,27 +1280,42 @@ function isClinicianAddressClause(clause: Clause, tokens: Token[]): {
   verbMatch: LexMatch
   span: Span
 } | null {
-  const nurseMatches = clause.matches.filter(m => m.id === "nurse")
-  const askMatches = clause.matches.filter(m => m.id === "ask" || m.id === "confirm")
+  const nurseOnly = clause.matches.filter(m => m.id === "nurse")
+  const nurseMatches = nurseOnly.length > 0 ? nurseOnly : clause.matches.filter(m => m.id === "ward")
+  const askMatches = clause.matches.filter(
+    m => m.id === "ask" || m.id === "confirm" || m.id === "call"
+  )
   if (nurseMatches.length === 0 || askMatches.length === 0) return null
 
   for (const nurseM of nurseMatches) {
     for (const verbM of askMatches) {
       if (verbM.tokStart <= nurseM.tokEnd) continue
-      // Check intervening tokens between nurseM and verbM are only honorifics/particles/harmless glue
+      // Check intervening tokens between nurseM and verbM are honorifics, particles, negators, escalation filler, or harmless glue
       let validBetween = true
       let hasDirection = false
       for (let k = nurseM.tokEnd + 1; k < verbM.tokStart; k++) {
         const norm = tokens[k].norm
-        if (CLINICIAN_PARTICLES.has(norm)) {
+        const isNegatorTok = clause.matches.some(
+          m => NEGATOR_CONCEPTS.has(m.id) && k >= m.tokStart && k <= m.tokEnd
+        )
+        const isParticle =
+          nurseM.id === "ward"
+            ? WARD_PARTICLES.has(norm)
+            : CLINICIAN_PARTICLES.has(norm)
+        if (isParticle) {
           hasDirection = true
-        } else if (!CLINICIAN_HONORIFICS.has(norm) && !HARMLESS_WORDS.has(norm)) {
+        } else if (
+          !CLINICIAN_HONORIFICS.has(norm) &&
+          !HARMLESS_WORDS.has(norm) &&
+          !CLINICIAN_ESCALATION_FILLER.has(norm) &&
+          !isNegatorTok
+        ) {
           validBetween = false
           break
         }
       }
       if (!validBetween) continue
-      // In English "ask the nurse" could have verb before nurse, in Hinglish nurse + [honorific] + se/ko + verb
+      // In Hinglish: nurse/doctor/ward + [honorific] + se/ko/mein + [neg] + verb
       if (hasDirection || verbM.tokStart - nurseM.tokEnd <= 2) {
         return {
           nurseMatch: nurseM,
@@ -847,6 +1429,24 @@ function evaluateStageA(
       cl.hasHedge ||
       cl.hasThirdParty
   )
+
+  // Overdose safety guard (detect affirmed simultaneous/extra dose BEFORE dose and frequency scoring)
+  const affirmedOverdoseMatches: { m: LexMatch; cl: Clause }[] = []
+  const affirmedOverdoseEvidence: Evidence[] = []
+  for (const cl of clauses) {
+    const forb = cl.matches.find(x => x.id === "forbidden")
+    const negTake = cl.matches.some(
+      x => (x.id === "take" || x.id === "instill") && x.polarity === "NEGATED"
+    )
+    for (const m of cl.matches) {
+      if (m.id !== "extra_dose") continue
+      const hasNegNear = cl.matches.some(x => NEGATOR_CONCEPTS.has(x.id) && tokenDistance(x, m) <= 3)
+      if (m.polarity === "AFFIRMED" && !forb && !negTake && !hasNegNear && !m.inUnresolvedScope) {
+        affirmedOverdoseMatches.push({ m, cl })
+        affirmedOverdoseEvidence.push(makeEvidence([m.start, m.end], m.id, m.polarity))
+      }
+    }
+  }
 
   // --- 1. Evaluate dose_qty ---
   const qtyCandidates: StageACandidateQty[] = []
@@ -985,6 +1585,48 @@ function evaluateStageA(
         observed: obs,
         evidence: dedupeAndSortEvidence(evs),
       }
+    }
+  } else {
+    // Bare drug refusal without quantity (e.g. "Main goli nahi khaunga") -> hard dose conflict
+    const bareRefusalEvs: Evidence[] = []
+    let hasBareRefusal = false
+    for (const cl of clauses) {
+      const unitM = cl.matches.find(m => DOSE_UNITS.has(m.id))
+      const takeNegM = cl.matches.find(
+        m => (m.id === "take" || m.id === "instill") && m.polarity === "NEGATED"
+      )
+      const hasExtraOrLabel = cl.matches.some(
+        m => m.id === "extra_dose" || m.id === "unclear_label"
+      )
+      if (unitM && takeNegM && !hasExtraOrLabel && !isClinicianAddressClause(cl, tokens)) {
+        hasBareRefusal = true
+        bareRefusalEvs.push(
+          makeEvidence([unitM.start, unitM.end], unitM.id, unitM.polarity),
+          makeEvidence([takeNegM.start, takeNegM.end], takeNegM.id, takeNegM.polarity)
+        )
+        for (const n of cl.matches.filter(x => NEGATOR_CONCEPTS.has(x.id))) {
+          bareRefusalEvs.push(makeEvidence([n.start, n.end], n.id, n.polarity))
+        }
+      }
+    }
+    if (hasBareRefusal) {
+      doseSlot = {
+        state: "CONFLICT",
+        observed: ["!take"],
+        evidence: dedupeAndSortEvidence(bareRefusalEvs),
+      }
+    }
+  }
+
+  // Hard overdose guard escalates dose_qty to CONFLICT across all templates
+  if (affirmedOverdoseMatches.length > 0 && doseSlot.state !== "CONFLICT") {
+    const nextObs = doseSlot.observed.includes("!single_dose")
+      ? doseSlot.observed
+      : [...doseSlot.observed, "!single_dose"]
+    doseSlot = {
+      state: "CONFLICT",
+      observed: nextObs,
+      evidence: dedupeAndSortEvidence([...doseSlot.evidence, ...affirmedOverdoseEvidence]),
     }
   }
 
@@ -1270,16 +1912,27 @@ function evaluateStageA(
   const explicitFreqs: { m: LexMatch; clause: Clause }[] = []
   const bareCounts: { num: LexMatch; times: LexMatch; clause: Clause }[] = []
   const bareDaily: { m: LexMatch; clause: Clause }[] = []
+  const bareExcessCounts: { numTok: Token; times: LexMatch; clause: Clause }[] = []
 
   for (const cl of clauses) {
     for (let idx = 0; idx < cl.matches.length; idx++) {
       const m = cl.matches[idx]
-      if (m.id === "once_daily" || m.id === "twice_daily" || m.id === "thrice_daily") {
+      if (
+        m.id === "once_daily" ||
+        m.id === "twice_daily" ||
+        m.id === "thrice_daily" ||
+        m.id === "excess_daily"
+      ) {
         explicitFreqs.push({ m, clause: cl })
       } else if (m.id === "times") {
         const prev = idx > 0 ? cl.matches[idx - 1] : null
         if (prev && prev.id in QUANTITY_VALUES && m.tokStart - prev.tokEnd <= 2) {
           bareCounts.push({ num: prev, times: m, clause: cl })
+        } else if (m.tokStart > cl.tokStart) {
+          const prevTokIdx = m.tokStart - 1
+          if (EXCESS_DAILY_COUNTS.has(tokens[prevTokIdx].norm)) {
+            bareExcessCounts.push({ numTok: tokens[prevTokIdx], times: m, clause: cl })
+          }
         }
       } else if (m.id === "daily") {
         bareDaily.push({ m, clause: cl })
@@ -1287,7 +1940,108 @@ function evaluateStageA(
     }
   }
 
-  if (bareCounts.length > 0) {
+  // Promote same-clause day-scope + bare excess count (e.g. "roz subah 4 baar")
+  if (bareExcessCounts.length === 1 && explicitFreqs.length === 0) {
+    const bx = bareExcessCounts[0]
+    const sameClauseDaily = bareDaily.find(bd => bd.clause === bx.clause)
+    if (sameClauseDaily) {
+      const hasMultiDayPrefix =
+        sameClauseDaily.m.tokStart > 0 &&
+        MULTI_DAY_MODIFIERS.has(tokens[sameClauseDaily.m.tokStart - 1].norm)
+      if (!hasMultiDayPrefix) {
+        explicitFreqs.push({
+          m: {
+            id: "excess_daily",
+            tokStart: Math.min(sameClauseDaily.m.tokStart, bx.numTok.index),
+            tokEnd: Math.max(sameClauseDaily.m.tokEnd, bx.times.tokEnd),
+            start: Math.min(sameClauseDaily.m.start, bx.numTok.start),
+            end: Math.max(sameClauseDaily.m.end, bx.times.end),
+            polarity: "AFFIRMED",
+            negatedByCount: 0,
+            inUnresolvedScope: bx.times.inUnresolvedScope,
+          },
+          clause: bx.clause,
+        })
+      }
+    }
+  }
+
+  // Promote same-clause day-scope + bare count only when unambiguous and unmultiplied (e.g. "roz subah 2 baar")
+  if (bareCounts.length === 1 && explicitFreqs.length === 0) {
+    const bc = bareCounts[0]
+    const sameClauseDaily = bareDaily.find(bd => bd.clause === bc.clause)
+    if (sameClauseDaily) {
+      const freqId = DAILY_COUNT_TO_CONCEPT[tokens[bc.num.tokStart].norm]
+      const hasMultiDayPrefix =
+        sameClauseDaily.m.tokStart > 0 &&
+        MULTI_DAY_MODIFIERS.has(tokens[sameClauseDaily.m.tokStart - 1].norm)
+      if (freqId && !hasMultiDayPrefix) {
+        bareCounts.pop()
+        explicitFreqs.push({
+          m: {
+            id: freqId,
+            tokStart: Math.min(sameClauseDaily.m.tokStart, bc.num.tokStart),
+            tokEnd: Math.max(sameClauseDaily.m.tokEnd, bc.times.tokEnd),
+            start: Math.min(sameClauseDaily.m.start, bc.num.start),
+            end: Math.max(sameClauseDaily.m.end, bc.times.end),
+            polarity: "AFFIRMED",
+            negatedByCount: 0,
+            inUnresolvedScope: bc.num.inUnresolvedScope || bc.times.inUnresolvedScope,
+          },
+          clause: bc.clause,
+        })
+      }
+    }
+  }
+
+  // Natural Hindi split-time twice-daily expression: "ek baar subah ek baar shaam" (2x/day card only)
+  if (
+    affirmedOverdoseMatches.length === 0 &&
+    expectedFreq === "twice_daily" &&
+    explicitFreqs.length === 0 &&
+    bareCounts.length === 2 &&
+    !hasClauseGlobalAmbiguity &&
+    timingSlot.state === "MATCH"
+  ) {
+    const bothOnce = bareCounts.every(
+      bc =>
+        QUANTITY_VALUES[bc.num.id] === "1" &&
+        !bc.num.inUnresolvedScope &&
+        !bc.times.inUnresolvedScope &&
+        !bc.clause.matches.some(
+          x => NEGATOR_CONCEPTS.has(x.id) && (tokenDistance(x, bc.num) <= 3 || tokenDistance(x, bc.times) <= 3)
+        )
+    )
+    if (bothOnce) {
+      const firstBc = bareCounts[0]
+      const secondBc = bareCounts[1]
+      const lastTimingEnd = timingSlot.evidence.reduce((mx, ev) => Math.max(mx, ev.span[1]), secondBc.times.end)
+      bareCounts.length = 0
+      explicitFreqs.push({
+        m: {
+          id: "twice_daily",
+          tokStart: firstBc.num.tokStart,
+          tokEnd: secondBc.times.tokEnd,
+          start: firstBc.num.start,
+          end: Math.max(secondBc.times.end, lastTimingEnd),
+          polarity: "AFFIRMED",
+          negatedByCount: 0,
+          inUnresolvedScope: false,
+        },
+        clause: firstBc.clause,
+      })
+    }
+  }
+
+  if (affirmedOverdoseMatches.length > 0 && expectedFreq !== null) {
+    // Overdose guard ALWAYS preempts frequency MATCH on scheduled cards (e.g. "subah shaam dono ek saath")
+    const extraEvs = explicitFreqs.map(ef => makeEvidence([ef.m.start, ef.m.end], ef.m.id, ef.m.polarity))
+    freqSlot = {
+      state: "CONFLICT",
+      observed: ["!single_dose"],
+      evidence: dedupeAndSortEvidence([...affirmedOverdoseEvidence, ...extraEvs]),
+    }
+  } else if (bareCounts.length > 0) {
     const evs: Evidence[] = []
     for (const bc of bareCounts) {
       const unresSpan: Span = [bc.num.start, bc.times.end]
@@ -1328,13 +2082,30 @@ function evaluateStageA(
         evs.push(makeEvidence([ef.m.start, ef.m.end], ef.m.id, ef.m.polarity))
         for (const n of negs) evs.push(makeEvidence([n.start, n.end], n.id, n.polarity))
       }
-      if (anyAmbig || obs.length > 1) {
+      if (!anyAmbig && obs.includes("excess_daily")) {
+        freqSlot = { state: "CONFLICT", observed: obs, evidence: dedupeAndSortEvidence(evs) }
+      } else if (anyAmbig || obs.length > 1) {
         freqSlot = { state: "AMBIGUOUS", observed: obs, evidence: dedupeAndSortEvidence(evs) }
       } else if (!anyNegated && obs[0] === expectedFreq) {
         freqSlot = { state: "MATCH", observed: obs, evidence: dedupeAndSortEvidence(evs) }
       } else {
         freqSlot = { state: "CONFLICT", observed: obs, evidence: dedupeAndSortEvidence(evs) }
       }
+    }
+  } else if (
+    expectedFreq === "twice_daily" &&
+    !hasClauseGlobalAmbiguity &&
+    (bareDaily.length === 0 ||
+      bareDaily.every(
+        bd => !(bd.m.tokStart > 0 && MULTI_DAY_MODIFIERS.has(tokens[bd.m.tokStart - 1].norm))
+      )) &&
+    timingSlot.state === "MATCH"
+  ) {
+    // Natural Hindi twice-daily expression: "subah shaam" / "सुबह और शाम" when morning+evening are clean & no overdose/bare counts exist
+    freqSlot = {
+      state: "MATCH",
+      observed: ["twice_daily"],
+      evidence: dedupeAndSortEvidence(timingSlot.evidence),
     }
   } else if (bareDaily.length > 0 && expectedFreq === null) {
     const evs: Evidence[] = []
@@ -1410,6 +2181,8 @@ function evaluateStageB(
   }
 
   let hasAmbiguity = false
+  let hasOverdoseConflict = false
+  let deferralSpan: Span | null = null
 
   for (const cl of clauses) {
     for (const span of cl.unresolvedSpans) {
@@ -1441,6 +2214,23 @@ function evaluateStageB(
       continue
     }
 
+    // Overdose guard in Stage B: affirmed double/simultaneous dose cannot pass
+    const clForb = cl.matches.find(x => x.id === "forbidden")
+    const clNegTake = cl.matches.some(
+      x => (x.id === "take" || x.id === "instill") && x.polarity === "NEGATED"
+    )
+    for (const m of cl.matches) {
+      if (
+        m.id === "extra_dose" &&
+        m.polarity === "AFFIRMED" &&
+        !clForb &&
+        !clNegTake &&
+        !cl.matches.some(x => NEGATOR_CONCEPTS.has(x.id) && tokenDistance(x, m) <= 3)
+      ) {
+        hasOverdoseConflict = true
+      }
+    }
+
     // Check ASK_NURSE (valid across all 3 templates)
     const clinicianAddr = isClinicianAddressClause(cl, tokens)
     if (clinicianAddr && clinicianAddr.verbMatch.polarity === "AFFIRMED") {
@@ -1452,6 +2242,18 @@ function evaluateStageB(
       const waitM = cl.matches.find(m => m.id === "wait")
       if (waitM && waitM.polarity === "AFFIRMED") {
         addAction("WAIT", [waitM.start, waitM.end], "AFFIRMED")
+        if (
+          waitM.tokEnd > waitM.tokStart &&
+          RUK_JAUNGA_FIRST_TOKS.has(tokens[waitM.tokStart].norm) &&
+          RUK_JAUNGA_SECOND_TOKS.has(tokens[waitM.tokStart + 1].norm)
+        ) {
+          deferralSpan = deferralSpan ?? [waitM.start, waitM.end]
+        }
+      }
+
+      const holdM = cl.matches.find(m => m.id === "hold")
+      if (holdM && holdM.polarity === "AFFIRMED") {
+        deferralSpan = deferralSpan ?? [holdM.start, holdM.end]
       }
 
       const takeM = cl.matches.find(m => m.id === "take")
@@ -1471,6 +2273,17 @@ function evaluateStageB(
           const start = Math.min(...cues.map(c => c.start))
           const end = Math.max(...cues.map(c => c.end))
           addAction("TAKE_NOW", [start, end], "AFFIRMED")
+        }
+      } else {
+        const nowM = cl.matches.find(m => m.id === "now")
+        const negs = cl.matches.filter(m => NEGATOR_CONCEPTS.has(m.id))
+        if (nowM && negs.length > 0 && !nowM.inUnresolvedScope) {
+          const tabM = cl.matches.find(m => m.id === "tablet")
+          const cues = [nowM, tabM, ...negs].filter((x): x is LexMatch => x !== undefined)
+          deferralSpan = deferralSpan ?? [
+            Math.min(...cues.map(c => c.start)),
+            Math.max(...cues.map(c => c.end)),
+          ]
         }
       }
     } else if (template.templateId === "eye_drop") {
@@ -1520,6 +2333,19 @@ function evaluateStageB(
     }
   }
 
+  // Utterance-level Safe Hold + Clinician Escalation precedence (when clinician escalation is affirmed and no veto/ambiguity exists)
+  if (
+    template.templateId === "morning_tablet" &&
+    !actions.includes("DECLINE_NOW") &&
+    !actions.includes("TAKE_NOW") &&
+    actions.includes("ASK_NURSE") &&
+    !hasAmbiguity &&
+    !hasOverdoseConflict &&
+    deferralSpan !== null
+  ) {
+    addAction("DECLINE_NOW", deferralSpan, "AFFIRMED")
+  }
+
   const hasVeto = template.scenario.veto.some(v => actions.includes(v))
   const hasOpposingPair =
     (actions.includes("DECLINE_NOW") && actions.includes("TAKE_NOW")) ||
@@ -1534,7 +2360,7 @@ function evaluateStageB(
   let reason: Reason
   let scenario: ScenarioStatus
 
-  if (hasVeto || hasOpposingPair) {
+  if (hasVeto || hasOpposingPair || hasOverdoseConflict) {
     outcome = "AMBER"
     reason = "SCENARIO_CONFLICT"
     scenario = "REPAIR"
@@ -1585,7 +2411,8 @@ export const parseMedicalTeachBack: MedicalParser = (input: ParseInput): ParseRe
     throw new TypeError("ParseInput.raw must be a string")
   }
 
-  if (input.quality !== "USABLE" || input.raw.trim().length === 0) {
+  const canonicalUtterance = normalizeIndicUtterance(input.raw)
+  if (input.quality !== "USABLE" || canonicalUtterance.length === 0) {
     return {
       outcome: "UNCLEAR",
       reason: "NO_SIGNAL",

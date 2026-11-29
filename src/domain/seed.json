@@ -199,6 +199,9 @@
       "devanagari": "खाना",
       "aliases": [
         "khaana",
+        "khane",
+        "khaane",
+        "खाने",
         "bhojan",
         "भोजन",
         "food"
@@ -276,8 +279,17 @@
       "aliases": [
         "रोज",
         "roj",
+        "rozana",
+        "रोजाना",
+        "रोज़ाना",
+        "प्रतिदिन",
         "har din",
         "हर दिन",
+        "har roz",
+        "हर रोज",
+        "din mein",
+        "din me",
+        "दिन में",
         "daily"
       ]
     },
@@ -303,14 +315,40 @@
         "लेनी",
         "leta",
         "leti",
+        "lete",
+        "लेते",
         "loonga",
         "loongi",
         "lungi",
         "lunga",
+        "lenge",
         "लूँगी",
         "लूंगी",
         "लूँगा",
         "लूंगा",
+        "लेंगे",
+        "khaunga",
+        "khaaunga",
+        "khaungi",
+        "khaaungi",
+        "khaenge",
+        "khayenge",
+        "खाऊँगा",
+        "खाऊंगा",
+        "खाऊँगी",
+        "खाऊंगी",
+        "खाएंगे",
+        "खाएँगे",
+        "kha lunga",
+        "kha loonga",
+        "kha lungi",
+        "kha loongi",
+        "kha lenge",
+        "खा लूँगा",
+        "खा लूंगा",
+        "खा लूँगी",
+        "खा लूंगी",
+        "खा लेंगे",
         "lo",
         "लो",
         "take"
@@ -323,7 +361,14 @@
       "aliases": [
         "daalungi",
         "dalungi",
+        "daalunga",
+        "dalunga",
+        "daalenge",
         "डालूँगी",
+        "डालूंगी",
+        "डालूँगा",
+        "डालूंगा",
+        "डालेंगे",
         "daalo",
         "डालो",
         "put drops"
@@ -335,8 +380,15 @@
       "devanagari": "धोना",
       "aliases": [
         "dhoongi",
+        "dhoonga",
+        "dhoungi",
+        "dhounga",
         "dhoyenge",
+        "dhoenge",
         "धोऊँगी",
+        "धोऊंगी",
+        "धोऊँगा",
+        "धोऊंगा",
         "धोएंगे",
         "dho",
         "धो",
@@ -390,10 +442,29 @@
         "rukungi",
         "rukoongi",
         "rukunga",
+        "rukoonga",
+        "rukenge",
         "रुकूँगी",
         "रुकूंगी",
+        "रुकूँगा",
+        "रुकूंगा",
+        "रुकेंगे",
+        "ruk jaunga",
+        "ruk jaaunga",
+        "ruk jaungi",
+        "ruk jaaungi",
+        "ruk jayenge",
+        "रुक जाऊँगा",
+        "रुक जाऊंगा",
+        "रुक जाऊँगी",
+        "रुक जाऊंगी",
+        "रुक जाएंगे",
+        "रुक जायेंगे",
         "इंतज़ार करूँगी",
+        "इंतज़ार करूंगा",
+        "इंतजार करूंगा",
         "intezar karungi",
+        "intezar karunga",
         "wait"
       ]
     },
@@ -406,8 +477,17 @@
         "poochhungi",
         "poochungi",
         "puchungi",
+        "poochhoongi",
+        "poochhunga",
+        "poochunga",
+        "puchunga",
+        "poochhoonga",
+        "poochhenge",
         "पूछूँगी",
         "पूछूंगी",
+        "पूछूँगा",
+        "पूछूंगा",
+        "पूछेंगे",
         "ask"
       ]
     },
@@ -418,6 +498,8 @@
       "aliases": [
         "sister",
         "सिस्टर",
+        "didi",
+        "दीदी",
         "nurse ji",
         "नर्स जी",
         "doctor",
@@ -440,7 +522,19 @@
       "aliases": [
         "फोन करना",
         "phone karungi",
+        "phone karunga",
+        "phone karoongi",
+        "phone karoonga",
+        "phone karenge",
         "फोन करूंगी",
+        "फ़ोन करूंगा",
+        "फोन करूंगा",
+        "फोन करेंगे",
+        "call karungi",
+        "call karunga",
+        "call karoongi",
+        "call karoonga",
+        "call karenge",
         "call"
       ]
     },
@@ -458,8 +552,38 @@
       "roman": "label saaf nahi",
       "devanagari": "लेबल साफ नहीं",
       "aliases": [
+        "label saaf nahi hai",
+        "लेबल साफ नहीं है",
         "label padh nahi pa rahi",
+        "label padh nahi paa raha",
+        "label padh nahi pa raha",
+        "label padh nahi paa rahi",
+        "पढ़ा नहीं जा रहा",
+        "पढ़ा नहीं जा रहा है",
+        "padha nahi ja raha",
+        "padha nahi jaa raha",
+        "padh nahi paa raha",
+        "padh nahi pa raha",
+        "padh nahi paa rahi",
+        "padh nahi pa rahi",
+        "पढ़ नहीं पा रहा",
+        "पढ़ नहीं पा रही",
+        "पढ़ नहीं पा रहे",
         "लेबल पढ़ नहीं पा रही",
+        "लेबल पढ़ नहीं पा रहा",
+        "लेबल पढ़ा नहीं जा रहा",
+        "dikh nahi raha",
+        "dikh nahi raha hai",
+        "dikh nahi rahi",
+        "दिख नहीं रहा",
+        "दिख नहीं रहा है",
+        "दिख नहीं रही",
+        "saaf nahi dikh raha",
+        "साफ नहीं दिख रहा",
+        "label dikh nahi raha",
+        "लेबल दिख नहीं रहा",
+        "naam dikh nahi raha",
+        "नाम दिख नहीं रहा",
         "naam mita hai",
         "नाम मिटा है",
         "unreadable label"
@@ -551,10 +675,13 @@
       "aliases": [
         "samajh gaye",
         "sab samajh gayi",
+        "sab samajh gaya",
         "समझ गए",
         "सब समझ गई",
         "समझ गयी",
         "samajh gaya",
+        "समझ गया",
+        "सब समझ गया",
         "got it"
       ]
     },
@@ -645,7 +772,13 @@
       "devanagari": "पक्का करना",
       "aliases": [
         "pakka karungi",
+        "pakka karunga",
+        "pakka karoongi",
+        "pakka karoonga",
+        "pakka karenge",
         "पक्का करूँगी",
+        "पक्का करूंगा",
+        "पक्का करेंगे",
         "confirm"
       ]
     },
@@ -655,7 +788,14 @@
       "devanagari": "रोकना",
       "aliases": [
         "rokungi",
+        "rokoongi",
+        "rokunga",
+        "rokoonga",
+        "rokenge",
         "रोकूँगी",
+        "रोकूंगी",
+        "रोकूंगा",
+        "रोकेंगे",
         "rok kar",
         "रोक कर",
         "hold"
@@ -715,7 +855,23 @@
           "TAKE_NOW"
         ]
       },
-      "reminderPrompt": "Is card ki ek chhoti yaad apni awaaz mein boliye."
+      "reminderPrompt": "Is card ki ek chhoti yaad apni awaaz mein boliye.",
+      "titleHi": "सुबह की गोली",
+      "medicationChange": "STOP_OLD_MED",
+      "stoppedMedicineNote": {
+        "hi": "पुरानी पूरी गोली बंद करें · केवल आधी गोली लें",
+        "en": "Stop old full tablet strip · take half dose only"
+      },
+      "redFlagWarning": {
+        "hi": "चक्कर, घबराहट या बेहोशी हो तो तुरंत वार्ड में दिखाएं",
+        "en": "Return urgently if dizzy, racing pulse, or faint"
+      },
+      "wardHelpline": "1800-000-0108 (Ward Demo)",
+      "followUpWindow": {
+        "hi": "7 दिन में ओपीडी जांच",
+        "en": "OPD review in 7 days"
+      },
+      "requiresShowMeCheck": false
     },
     {
       "templateId": "eye_drop",
@@ -750,7 +906,19 @@
           "RINSE_EYE"
         ]
       },
-      "reminderPrompt": "Is card ki ek chhoti yaad apni awaaz mein boliye."
+      "reminderPrompt": "Is card ki ek chhoti yaad apni awaaz mein boliye.",
+      "titleHi": "आँख की दवाई (ड्रॉप)",
+      "medicationChange": "NEW",
+      "redFlagWarning": {
+        "hi": "आँख में तेज दर्द, लालिमा या धुंधलापन बढ़े तो तुरंत दिखाएं",
+        "en": "Seek care for severe eye pain, redness, or vision drop"
+      },
+      "wardHelpline": "1800-000-0108 (Ward Demo)",
+      "followUpWindow": {
+        "hi": "48 घंटे में नेत्र जांच",
+        "en": "Eye check in 48 hours"
+      },
+      "requiresShowMeCheck": true
     },
     {
       "templateId": "maternity_label",
@@ -785,7 +953,19 @@
           "TAKE_UNIDENTIFIED"
         ]
       },
-      "reminderPrompt": "Is card ki ek chhoti yaad apni awaaz mein boliye."
+      "reminderPrompt": "Is card ki ek chhoti yaad apni awaaz mein boliye.",
+      "titleHi": "रात की गोली (लेबल पहचान)",
+      "medicationChange": "DOSE_CHANGED",
+      "redFlagWarning": {
+        "hi": "तेज बुखार, अधिक रक्तस्राव या धुंधली नज़र पर तुरंत लौटें",
+        "en": "Return for high fever, heavy bleeding, or blurred vision"
+      },
+      "wardHelpline": "1800-000-0108 (Ward Demo)",
+      "followUpWindow": {
+        "hi": "3 दिन में पोस्ट-नेटल जांच",
+        "en": "Postnatal review in 3 days"
+      },
+      "requiresShowMeCheck": false
     }
   ],
   "presets": [

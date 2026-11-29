@@ -1,6 +1,7 @@
 import type {
   AudioBlobRecord,
   ClipDisposition,
+  DischargeType,
   FollowUp,
   Locale,
   Mode,
@@ -8,6 +9,7 @@ import type {
   ReceiptKind,
   ReceiptPayload,
   SessionRecord,
+  ShowMeStatus,
   SpeakerTag,
   TemplateId,
 } from "../domain/contracts"
@@ -37,6 +39,13 @@ const VALID_FOLLOWUPS = new Set<FollowUp>([
   "REEXPLAINED",
   "CAREGIVER_HELP",
   "FURTHER_COUNSELING",
+])
+const VALID_DISCHARGE_TYPES = new Set<DischargeType>(["STANDARD", "LAMA"])
+const VALID_SHOW_ME_STATUSES = new Set<ShowMeStatus>([
+  "OBSERVED_SAFE",
+  "CORRECTED_AT_BEDSIDE",
+  "CAREGIVER_DEMO",
+  "NOT_REQUIRED",
 ])
 
 export class ReceiptConflictError extends Error {
@@ -113,6 +122,32 @@ export function validateSessionRecord(
   }
   if (p.presetId !== null && (p.presetId === undefined || !VALID_PRESETS.has(p.presetId))) {
     return { ok: false, status: "FAILED", reason: "Invalid presetId" }
+  }
+  if (p.dischargeType !== undefined && !VALID_DISCHARGE_TYPES.has(p.dischargeType)) {
+    return { ok: false, status: "FAILED", reason: "Invalid dischargeType" }
+  }
+  if (p.lamaRisksExplained !== undefined && typeof p.lamaRisksExplained !== "boolean") {
+    return { ok: false, status: "FAILED", reason: "Invalid lamaRisksExplained" }
+  }
+  if (p.lamaRisksExplained === true && p.dischargeType !== "LAMA") {
+    return { ok: false, status: "FAILED", reason: "lamaRisksExplained requires LAMA dischargeType" }
+  }
+  if (p.dischargeType === "LAMA" && p.kind !== "ASSISTED_FOLLOWUP" && p.lamaRisksExplained !== true) {
+    return { ok: false, status: "FAILED", reason: "LAMA discharge requires confirmed risk explanation" }
+  }
+  if (p.showMeStatus !== undefined && !VALID_SHOW_ME_STATUSES.has(p.showMeStatus)) {
+    return { ok: false, status: "FAILED", reason: "Invalid showMeStatus" }
+  }
+  if (p.cardSnapshot !== undefined) {
+    if (!p.cardSnapshot || typeof p.cardSnapshot !== "object" || Array.isArray(p.cardSnapshot)) {
+      return { ok: false, status: "FAILED", reason: "Invalid cardSnapshot" }
+    }
+    const snap = p.cardSnapshot as Record<string, unknown>
+    for (const key of ["titleHi", "titleEn", "medicationChange"] as const) {
+      if (snap[key] !== undefined && typeof snap[key] !== "string") {
+        return { ok: false, status: "FAILED", reason: `Invalid cardSnapshot.${key}` }
+      }
+    }
   }
 
   // Validate contiguous 1-based turn sequence and raw string round-tripping

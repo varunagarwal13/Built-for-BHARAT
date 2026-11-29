@@ -1,7 +1,9 @@
 import type {
   AudioBlobRecord,
+  CardSnapshot,
   ClipDisposition,
   ClipMeta,
+  DischargeType,
   FollowUp,
   FrameId,
   Locale,
@@ -14,6 +16,7 @@ import type {
   ReceiptPayload,
   Repair,
   SessionRecord,
+  ShowMeStatus,
   SlotId,
   SpeakerTag,
   Stage,
@@ -110,6 +113,9 @@ export interface RehearsalState {
   clipListenedEndToEnd: boolean
   checkedAnswers: boolean
   checkedClip: boolean
+  dischargeType: DischargeType
+  lamaRisksExplained: boolean
+  showMeStatus: ShowMeStatus
   followUp: FollowUp | null
   preparedCommit: PreparedCommit | null
   commitError: CommitError | null
@@ -175,6 +181,9 @@ export type RehearsalAction =
   | { type: "ENTER_NURSE_HELP" }
   | { type: "SET_CHECKED_ANSWERS"; checked: boolean }
   | { type: "SET_CHECKED_CLIP"; checked: boolean }
+  | { type: "SET_DISCHARGE_TYPE"; dischargeType: DischargeType }
+  | { type: "SET_LAMA_RISKS_EXPLAINED"; checked: boolean }
+  | { type: "SET_SHOW_ME_STATUS"; status: ShowMeStatus }
   | { type: "APPROVE_AND_SEAL"; token: number; prepared: PreparedCommit }
   | {
       type: "SELECT_ASSISTED_FOLLOWUP"
@@ -205,6 +214,10 @@ export type RehearsalAction =
     }
   | { type: "DISCARD_DRAFT"; targetFrame: "F1" | "F2"; tab?: "LIVE" | "EVALUATOR" }
   | { type: "CLEAR_NOTICE" }
+
+function defaultShowMeForTemplate(template: Template | null | undefined): ShowMeStatus {
+  return template?.requiresShowMeCheck ? "OBSERVED_SAFE" : "NOT_REQUIRED"
+}
 
 export function createInitialState(): RehearsalState {
   return {
@@ -245,6 +258,9 @@ export function createInitialState(): RehearsalState {
     clipListenedEndToEnd: false,
     checkedAnswers: false,
     checkedClip: false,
+    dischargeType: "STANDARD",
+    lamaRisksExplained: false,
+    showMeStatus: "NOT_REQUIRED",
     followUp: null,
     preparedCommit: null,
     commitError: null,
@@ -284,6 +300,9 @@ function clearDraftEvidence(state: RehearsalState): Partial<RehearsalState> {
     clipListenedEndToEnd: false,
     checkedAnswers: false,
     checkedClip: false,
+    dischargeType: "STANDARD",
+    lamaRisksExplained: false,
+    showMeStatus: defaultShowMeForTemplate(state.template),
     followUp: null,
     preparedCommit: null,
     commitError: null,
@@ -360,6 +379,9 @@ export function canApproveAndSeal(
   }
   if (state.followUp !== null) {
     return { ok: false, reason: "Approved receipt must have null followUp" }
+  }
+  if (state.dischargeType === "LAMA" && !state.lamaRisksExplained) {
+    return { ok: false, reason: "Risks of leaving explained (NABH LAMA) must be checked before sealing" }
   }
 
   if (state.mode === "LIVE") {
@@ -444,6 +466,20 @@ export function canSaveAssistedFollowUp(
   return { ok: true }
 }
 
+function buildCardSnapshot(template: Template): CardSnapshot {
+  const snapshot: CardSnapshot = {
+    titleEn: template.title,
+  }
+  if (template.titleHi) snapshot.titleHi = template.titleHi
+  if (template.medicationChange) snapshot.medicationChange = template.medicationChange
+  return snapshot
+}
+
+function resolveShowMeStatus(state: RehearsalState): ShowMeStatus {
+  if (!state.template?.requiresShowMeCheck) return "NOT_REQUIRED"
+  return state.showMeStatus === "NOT_REQUIRED" ? "OBSERVED_SAFE" : state.showMeStatus
+}
+
 /** Build a ReceiptPayload strictly guarded by the current reducer state and human timestamp. */
 export function buildReceiptPayload(
   state: RehearsalState,
@@ -484,6 +520,10 @@ export function buildReceiptPayload(
         checkedClip: false,
         followUp: assistedFollowUp,
       },
+      dischargeType: state.dischargeType,
+      ...(state.dischargeType === "LAMA" && state.lamaRisksExplained ? { lamaRisksExplained: true } : {}),
+      showMeStatus: "NOT_REQUIRED",
+      cardSnapshot: buildCardSnapshot(state.template!),
     }
   }
 
@@ -519,6 +559,10 @@ export function buildReceiptPayload(
       checkedClip: state.clipDisposition === "ATTACHED",
       followUp: null,
     },
+    dischargeType: state.dischargeType,
+    ...(state.dischargeType === "LAMA" ? { lamaRisksExplained: true } : {}),
+    showMeStatus: resolveShowMeStatus(state),
+    cardSnapshot: buildCardSnapshot(state.template!),
   }
 }
 
@@ -540,7 +584,8 @@ function preparedMatchesState(
     p.kind !== expectedKind ||
     p.speaker !== state.speaker ||
     p.revision !== state.revision ||
-    p.review.followUp !== expectedFollowUp
+    p.review.followUp !== expectedFollowUp ||
+    (p.dischargeType ?? "STANDARD") !== state.dischargeType
   ) {
     return false
   }
@@ -555,7 +600,13 @@ function preparedMatchesState(
       p.clipDisposition === "ASSISTED"
     )
   }
-  if (p.acceptedA !== state.acceptedA || p.acceptedB !== state.acceptedB || !p.review.checkedAnswers) {
+  if (
+    p.acceptedA !== state.acceptedA ||
+    p.acceptedB !== state.acceptedB ||
+    !p.review.checkedAnswers ||
+    (state.dischargeType === "LAMA" ? p.lamaRisksExplained !== true : p.lamaRisksExplained !== undefined) ||
+    (p.showMeStatus ?? "NOT_REQUIRED") !== resolveShowMeStatus(state)
+  ) {
     return false
   }
   if (p.clipDisposition === "ATTACHED") {
@@ -596,6 +647,9 @@ function transitionToAssisted(state: RehearsalState): RehearsalState {
     clipListenedEndToEnd: false,
     checkedAnswers: false,
     checkedClip: false,
+    dischargeType: "STANDARD",
+    lamaRisksExplained: false,
+    showMeStatus: "NOT_REQUIRED",
     followUp: null,
     preparedCommit: null,
     commitError: null,
@@ -652,6 +706,7 @@ export function rehearsalReducer(
         mode: "LIVE",
         originMode: "LIVE",
         template: action.template,
+        showMeStatus: defaultShowMeForTemplate(action.template),
         presetId: null,
         opToken: state.opToken + 1,
       }
@@ -670,6 +725,7 @@ export function rehearsalReducer(
         mode: "EVALUATOR",
         originMode: "EVALUATOR",
         template: action.template,
+        showMeStatus: defaultShowMeForTemplate(action.template),
         presetId: action.preset.presetId,
         opToken: state.opToken + 1,
       }
@@ -997,6 +1053,9 @@ export function rehearsalReducer(
         clipListenedEndToEnd: false,
         checkedAnswers: false,
         checkedClip: false,
+        dischargeType: "STANDARD",
+        lamaRisksExplained: false,
+        showMeStatus: defaultShowMeForTemplate(state.template),
         preparedCommit: null,
         commitError: null,
       }
@@ -1067,6 +1126,9 @@ export function rehearsalReducer(
         clipListenedEndToEnd: false,
         checkedAnswers: false,
         checkedClip: false,
+        dischargeType: "STANDARD",
+        lamaRisksExplained: false,
+        showMeStatus: defaultShowMeForTemplate(state.template),
         followUp: null,
         preparedCommit: null,
         commitError: null,
@@ -1193,6 +1255,9 @@ export function rehearsalReducer(
         clipDisposition: "ATTACHED",
         checkedAnswers: false,
         checkedClip: false,
+        dischargeType: "STANDARD",
+        lamaRisksExplained: false,
+        showMeStatus: defaultShowMeForTemplate(state.template),
         followUp: null,
         preparedCommit: null,
         commitError: null,
@@ -1222,6 +1287,9 @@ export function rehearsalReducer(
         clipListenedEndToEnd: false,
         checkedAnswers: false,
         checkedClip: false,
+        dischargeType: "STANDARD",
+        lamaRisksExplained: false,
+        showMeStatus: defaultShowMeForTemplate(state.template),
         followUp: null,
         preparedCommit: null,
         commitError: null,
@@ -1259,6 +1327,39 @@ export function rehearsalReducer(
       return {
         ...state,
         checkedClip: action.checked,
+        preparedCommit: null,
+        commitError: null,
+      }
+    }
+
+    case "SET_DISCHARGE_TYPE": {
+      if (state.frame !== "F6" || state.voiceState !== "nurse_review") return state
+      return {
+        ...state,
+        dischargeType: action.dischargeType,
+        lamaRisksExplained: action.dischargeType === "LAMA" ? state.lamaRisksExplained : false,
+        preparedCommit: null,
+        commitError: null,
+      }
+    }
+
+    case "SET_LAMA_RISKS_EXPLAINED": {
+      if (state.frame !== "F6" || state.voiceState !== "nurse_review") return state
+      if (state.dischargeType !== "LAMA") return state
+      return {
+        ...state,
+        lamaRisksExplained: action.checked,
+        preparedCommit: null,
+        commitError: null,
+      }
+    }
+
+    case "SET_SHOW_ME_STATUS": {
+      if (state.frame !== "F6" || state.voiceState !== "nurse_review") return state
+      if (!state.template?.requiresShowMeCheck || action.status === "NOT_REQUIRED") return state
+      return {
+        ...state,
+        showMeStatus: action.status,
         preparedCommit: null,
         commitError: null,
       }
@@ -1360,6 +1461,9 @@ export function rehearsalReducer(
         presetId: action.record.payload.presetId,
         speaker: action.record.payload.speaker,
         locale: action.record.payload.locale,
+        dischargeType: action.record.payload.dischargeType ?? "STANDARD",
+        lamaRisksExplained: Boolean(action.record.payload.lamaRisksExplained),
+        showMeStatus: action.record.payload.showMeStatus ?? "NOT_REQUIRED",
         opToken: state.opToken + 1,
         sealedRecord: action.record,
         sealedAudio: action.audio,

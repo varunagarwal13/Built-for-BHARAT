@@ -314,3 +314,106 @@ describe("custom ward card creator helpers and receipt compatibility", () => {
     }
   })
 })
+
+describe("fail-closed Indic NLU adversarial matrix (orthography, closed inflections, day-scoped frequency)", () => {
+  const assertValidSpans = (raw: string, evidence: { span: [number, number] }[]) => {
+    for (const { span: [start, end] } of evidence) {
+      expect(Number.isInteger(start) && Number.isInteger(end)).toBe(true)
+      expect(start >= 0 && start < end && end <= raw.length).toBe(true)
+      // Ensure UTF-16 slice never starts or ends on a Devanagari combining mark (matra/nukta/chandrabindu)
+      const slice = raw.slice(start, end)
+      expect(slice.length).toBeGreaterThan(0)
+      expect(/^[\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963]/u.test(slice)).toBe(false)
+      if (end < raw.length) {
+        expect(/^[\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963]/u.test(raw[end])).toBe(false)
+      }
+    }
+  }
+
+  it("positives: accepts clinician escalation phrases, nukta/chandrabindu folding, masculine verbs, and day-scoped Devanagari digits", () => {
+    const p1Raw = "Abhi goli nahi loongi, nurse se baat karungi."
+    const p1 = parseMedicalTeachBack({ templateId: "morning_tablet", stage: "B", raw: p1Raw, quality: "USABLE" })
+    expect(p1.outcome).toBe("GREEN")
+    expect(p1.actions).toEqual(expect.arrayContaining(["DECLINE_NOW", "ASK_NURSE"]))
+    assertValidSpans(p1Raw, p1.evidence)
+
+    const p2Raw = "Abhi goli nahi loonga, doctor ko bataunga."
+    const p2 = parseMedicalTeachBack({ templateId: "morning_tablet", stage: "B", raw: p2Raw, quality: "USABLE" })
+    expect(p2.outcome).toBe("GREEN")
+    expect(p2.actions).toEqual(expect.arrayContaining(["DECLINE_NOW", "ASK_NURSE"]))
+    assertValidSpans(p2Raw, p2.evidence)
+
+    const p3Raw = "एक बूंद सुबह और शाम, दिन में २ बार। पानी से आँख मत धोना।"
+    const p3 = parseMedicalTeachBack({ templateId: "eye_drop", stage: "A", raw: p3Raw, quality: "USABLE" })
+    expect(p3.outcome).toBe("READY")
+    expect(p3.slots.frequency.state).toBe("MATCH")
+    expect(p3.slots.frequency.observed).toEqual(["twice_daily"])
+    assertValidSpans(p3Raw, p3.evidence)
+
+    const p4Raw = "१ गोली रात को खाने के बाद। लेबल साफ़ नहीं हो तो नर्स से पूछूँगा।"
+    const p4 = parseMedicalTeachBack({ templateId: "maternity_label", stage: "A", raw: p4Raw, quality: "USABLE" })
+    expect(p4.outcome).toBe("READY")
+    expect(p4.coreScore).toBe(3)
+    assertValidSpans(p4Raw, p4.evidence)
+
+    const p5Raw = "आँख नहीं धोऊँगा। डॉक्टर को फ़ोन करूंगा।"
+    const p5 = parseMedicalTeachBack({ templateId: "eye_drop", stage: "B", raw: p5Raw, quality: "USABLE" })
+    expect(p5.outcome).toBe("GREEN")
+    expect(p5.actions).toEqual(expect.arrayContaining(["DECLINE_RINSE", "ASK_NURSE"]))
+    assertValidSpans(p5Raw, p5.evidence)
+  })
+
+  it("negatives: fails closed on negated escalation, maternity refusal, khane/food separation, un-scoped frequency, veto, and courtesy", () => {
+    const n1Raw = "Abhi goli nahi loongi, nurse se baat nahi karungi."
+    const n1 = parseMedicalTeachBack({ templateId: "morning_tablet", stage: "B", raw: n1Raw, quality: "USABLE" })
+    expect(n1.outcome).toBe("AMBER")
+    expect(n1.scenario).toBe("REPAIR")
+    expect(n1.reason).toBe("SCENARIO_GAP")
+    expect(n1.actions).not.toContain("ASK_NURSE")
+    assertValidSpans(n1Raw, n1.evidence)
+
+    const n2Raw = "Ek goli raat ko khane ke baad. Label saaf nahi ho toh nurse se mat poochhna."
+    const n2 = parseMedicalTeachBack({ templateId: "maternity_label", stage: "A", raw: n2Raw, quality: "USABLE" })
+    expect(n2.outcome).toBe("AMBER")
+    expect(n2.reason).toBe("CONTRADICTION")
+    assertValidSpans(n2Raw, n2.evidence)
+
+    const n3Phrase = parseMedicalTeachBack({
+      templateId: "maternity_label",
+      stage: "A",
+      raw: "Ek goli raat ko khane ke baad",
+      quality: "USABLE",
+    })
+    expect(n3Phrase.evidence.some(e => e.concept === "after_food")).toBe(true)
+    expect(n3Phrase.evidence.some(e => e.concept === "take")).toBe(false)
+
+    const n3Bare = parseMedicalTeachBack({
+      templateId: "morning_tablet",
+      stage: "A",
+      raw: "khane",
+      quality: "USABLE",
+    })
+    expect(n3Bare.evidence.some(e => e.concept === "food")).toBe(true)
+    expect(n3Bare.evidence.some(e => e.concept === "take")).toBe(false)
+
+    const n4Raw = "Ek boond subah shaam, 2 baar. Paani se aankh mat dhona."
+    const n4 = parseMedicalTeachBack({ templateId: "eye_drop", stage: "A", raw: n4Raw, quality: "USABLE" })
+    expect(n4.outcome).toBe("AMBER")
+    expect(n4.slots.frequency.state).toBe("AMBIGUOUS")
+    assertValidSpans(n4Raw, n4.evidence)
+
+    const n5Raw = "Abhi loongi, baad mein nurse se baat karungi."
+    const n5 = parseMedicalTeachBack({ templateId: "morning_tablet", stage: "B", raw: n5Raw, quality: "USABLE" })
+    expect(n5.outcome).toBe("AMBER")
+    expect(n5.scenario).toBe("REPAIR")
+    expect(n5.reason).toBe("SCENARIO_CONFLICT")
+    assertValidSpans(n5Raw, n5.evidence)
+
+    const n6Raw = "Haan ji, sab samajh gaya. Theek hai beta."
+    const n6 = parseMedicalTeachBack({ templateId: "morning_tablet", stage: "A", raw: n6Raw, quality: "USABLE" })
+    expect(n6.outcome).toBe("RED")
+    expect(n6.coreScore).toBe(0)
+    expect(n6.reason).toBe("POLITENESS_ONLY")
+    assertValidSpans(n6Raw, n6.evidence)
+  })
+})

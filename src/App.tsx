@@ -245,6 +245,28 @@ export function App() {
     })
   }, [state.frame, hydratingRoute])
 
+  // Stop and release any 5s WAV reminder audio whenever leaving F7 or switching receipts
+  const prevF7RouteRef = useRef<{ frame: RehearsalState["frame"]; receiptId: string | null }>({
+    frame: state.frame,
+    receiptId: state.frame === "F7" ? (state.sealedRecord?.sessionId ?? null) : null,
+  })
+  useEffect(() => {
+    const prev = prevF7RouteRef.current
+    const currentReceiptId = state.frame === "F7" ? (state.sealedRecord?.sessionId ?? null) : null
+    const leftF7 = prev.frame === "F7" && state.frame !== "F7"
+    const switchedReceipt =
+      prev.frame === "F7" &&
+      state.frame === "F7" &&
+      prev.receiptId !== null &&
+      prev.receiptId !== currentReceiptId
+    if (leftF7 || switchedReceipt) {
+      audio.stopPreview()
+      audio.cancelOutput()
+      setIsPlayingClip(false)
+    }
+    prevF7RouteRef.current = { frame: state.frame, receiptId: currentReceiptId }
+  }, [audio, state.frame, state.sealedRecord?.sessionId])
+
   // Guard browser Back/Forward navigation
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -266,6 +288,12 @@ export function App() {
           tab: cur.originMode ?? cur.consoleTab,
         })
         return
+      }
+      if (cur.frame === "F7") {
+        // Stop and clean up any playing 5s WAV reminder immediately on Browser Back/Forward out of F7
+        audio.stopPreview()
+        audio.cancelOutput()
+        setIsPlayingClip(false)
       }
       if (nextPath === "/" || nextPath === "") {
         dispatch({ type: "GO_HOME" })
@@ -931,6 +959,9 @@ export function App() {
           onStopClip={handleStopWav}
           onSetCheckedAnswers={checked => dispatch({ type: "SET_CHECKED_ANSWERS", checked })}
           onSetCheckedClip={checked => dispatch({ type: "SET_CHECKED_CLIP", checked })}
+          onSetDischargeType={dischargeType => dispatch({ type: "SET_DISCHARGE_TYPE", dischargeType })}
+          onSetLamaRisksExplained={checked => dispatch({ type: "SET_LAMA_RISKS_EXPLAINED", checked })}
+          onSetShowMeStatus={status => dispatch({ type: "SET_SHOW_ME_STATUS", status })}
           onApproveAndSeal={() => void handleApproveAndSeal()}
           onSelectFollowUp={fu => void handleSelectFollowUp(fu)}
           onReteach={() => {

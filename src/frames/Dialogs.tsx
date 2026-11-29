@@ -24,6 +24,7 @@ import { SEED } from "../domain/parser"
 import {
   buildDictionaryCsv,
   buildDictionaryTxt,
+  buildWardShiftAuditCsv,
   buildWisprFlowImportCsv,
   defaultDb,
   listSavedReceipts,
@@ -224,11 +225,17 @@ export function SavedReceiptsDialog({
                   className="flex min-h-12 w-full flex-col items-start gap-1 bg-[#FFFFFF] px-3 py-3 text-left text-sm text-[#07164D] hover:bg-[#EEF4FF]"
                 >
                   <div className="flex w-full flex-wrap items-center justify-between gap-2 font-semibold">
-                    <span>{formatReceiptKindLabel(rec.kind)}</span>
+                    <span>
+                      {formatReceiptKindLabel(rec.kind)} ·{" "}
+                      {rec.payload.cardSnapshot?.titleEn ?? rec.payload.template.title}
+                    </span>
                     <span className="evidence text-xs text-[#07164D]/75">…{rec.sessionId.slice(-6)}</span>
                   </div>
                   <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-[#07164D]/80">
-                    <span>{rec.payload.speaker}</span>
+                    <span>
+                      {rec.payload.speaker}
+                      {rec.payload.dischargeType === "LAMA" ? " · LAMA" : ""}
+                    </span>
                     <span className="tabular-nums">{new Date(rec.createdAt).toLocaleString()}</span>
                   </div>
                 </button>
@@ -237,7 +244,24 @@ export function SavedReceiptsDialog({
           </ul>
         )}
 
-        <DialogFooter>
+        <DialogFooter className="flex flex-wrap items-center justify-between gap-2 sm:justify-between">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loading || records.length === 0}
+            onClick={() => {
+              const csv = buildWardShiftAuditCsv(records)
+              const dateTag = new Date().toISOString().slice(0, 10)
+              triggerBlobDownload(
+                new Blob([csv], { type: "text/csv;charset=utf-8" }),
+                `ward-shift-audit-${dateTag}.csv`
+              )
+            }}
+            className="min-h-12 border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+          >
+            <Download className="size-4" aria-hidden="true" />
+            <span>Export Ward Audit (.csv)</span>
+          </Button>
           <Button
             type="button"
             variant="outline"

@@ -1,11 +1,161 @@
 import type { Lexeme, SessionRecord } from "../domain/contracts"
 import { SEED } from "../domain/parser"
 
-function csvEscape(cell: string): string {
-  if (/[",\r\n]/.test(cell)) {
-    return `"${cell.replace(/"/g, '""')}"`
+function sanitizeCsvFormulaCell(raw: string): string {
+  // Neutralize spreadsheet formula prefixes (including leading whitespace + control prefixes) before RFC-4180 quoting.
+  if (/^[=+\-@\t\r]/.test(raw) || /^[=+\-@]/.test(raw.trimStart())) {
+    return `'${raw}`
   }
-  return cell
+  return raw
+}
+
+function csvEscape(cell: string): string {
+  const safe = sanitizeCsvFormulaCell(cell)
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`
+  }
+  return safe
+}
+
+export interface WardShiftAuditKpis {
+  totalDischarges: number
+  firstPassGreenPct: number
+  politenessCatches: number
+  lamaCount: number
+  medianElapsedSeconds: number
+}
+
+function computeReceiptElapsedSeconds(record: SessionRecord): number {
+  const firstTurn = record.payload.turns[0]
+  if (!firstTurn) return 0
+  const startMs = Date.parse(firstTurn.at)
+  const endMs = Date.parse(record.createdAt)
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return 0
+  return Math.max(0, Math.round((endMs - startMs) / 1000))
+}
+
+function isPolitenessTrapCaught(record: SessionRecord): boolean {
+  return record.payload.turns.some(
+    t => t.result.politeness === "ONLY" || t.result.reason === "POLITENESS_ONLY"
+  )
+}
+
+export function computeWardShiftAuditKpis(receipts: readonly SessionRecord[]): WardShiftAuditKpis {
+  const totalDischarges = receipts.length
+  if (totalDischarges === 0) {
+    return {
+      totalDischarges: 0,
+      firstPassGreenPct: 0,
+      politenessCatches: 0,
+      lamaCount: 0,
+      medianElapsedSeconds: 0,
+    }
+  }
+  const firstPassGreenCount = receipts.filter(
+    r => r.kind !== "ASSISTED_FOLLOWUP" && r.payload.repairs.length === 0 && r.payload.acceptedB !== null
+  ).length
+  const politenessCatches = receipts.filter(isPolitenessTrapCaught).length
+  const lamaCount = receipts.filter(r => r.payload.dischargeType === "LAMA").length
+
+  const sortedElapsed = receipts.map(computeReceiptElapsedSeconds).sort((a, b) => a - b)
+  const mid = Math.floor(sortedElapsed.length / 2)
+  const medianElapsedSeconds =
+    sortedElapsed.length % 2 === 1
+      ? sortedElapsed[mid]
+      : Math.round((sortedElapsed[mid - 1] + sortedElapsed[mid]) / 2)
+
+  return {
+    totalDischarges,
+    firstPassGreenPct: Number(((firstPassGreenCount / totalDischarges) * 100).toFixed(1)),
+    politenessCatches,
+    lamaCount,
+    medianElapsedSeconds,
+  }
+}
+
+const WARD_AUDIT_HEADERS = [
+  "receiptId",
+  "sealedAt",
+  "cardId",
+  "cardTitle",
+  "dischargeType",
+  "lamaRisksExplained",
+  "outcome",
+  "politenessTrapCaught",
+  "repairCycles",
+  "showMeStatus",
+  "elapsedSeconds",
+  "sha256Prefix",
+] as const
+
+/**
+ * Build a non-PHI NABH Ward Shift Audit CSV with UTF-8 BOM, CSV formula injection neutralization,
+ * and a comment-free KPI summary footer row.
+ */
+export function buildWardShiftAuditCsv(receipts: readonly SessionRecord[]): string {
+  const lines: string[] = [WARD_AUDIT_HEADERS.join(",")]
+
+  for (const rec of receipts) {
+    const p = rec.payload
+    const cardTitle = p.cardSnapshot?.titleEn ?? p.template.title
+    const dischargeType = p.dischargeType ?? "STANDARD"
+    const lamaRisks = dischargeType === "LAMA" ? Boolean(p.lamaRisksExplained) : false
+    const outcome =
+      rec.kind === "ASSISTED_FOLLOWUP"
+        ? "ASSISTED_FOLLOWUP"
+        : p.acceptedB !== null
+          ? "GREEN"
+          : p.acceptedA !== null
+            ? "READY"
+            : "INCOMPLETE"
+    const politenessTrapCaught = isPolitenessTrapCaught(rec)
+    const repairCycles = p.repairs.length
+    const showMeStatus =
+      p.showMeStatus ?? (p.template.requiresShowMeCheck ? "OBSERVED_SAFE" : "NOT_REQUIRED")
+    const elapsedSeconds = computeReceiptElapsedSeconds(rec)
+    const sha256Prefix = rec.sha256.slice(0, 12)
+
+    lines.push(
+      [
+        rec.sessionId,
+        rec.createdAt,
+        rec.templateId,
+        cardTitle,
+        dischargeType,
+        String(lamaRisks),
+        outcome,
+        String(politenessTrapCaught),
+        String(repairCycles),
+        showMeStatus,
+        String(elapsedSeconds),
+        sha256Prefix,
+      ]
+        .map(csvEscape)
+        .join(",")
+    )
+  }
+
+  const kpi = computeWardShiftAuditKpis(receipts)
+  lines.push(
+    [
+      "SHIFT_SUMMARY",
+      `Total Discharges: ${kpi.totalDischarges}`,
+      `First-Pass Green %: ${kpi.firstPassGreenPct}%`,
+      `Politeness Catches: ${kpi.politenessCatches}`,
+      `LAMA Count: ${kpi.lamaCount}`,
+      `Median Elapsed Seconds: ${kpi.medianElapsedSeconds}`,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ]
+      .map(csvEscape)
+      .join(",")
+  )
+
+  return "\uFEFF" + lines.join("\n") + "\n"
 }
 
 /**

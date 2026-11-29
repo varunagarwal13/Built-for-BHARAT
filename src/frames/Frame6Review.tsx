@@ -1,10 +1,22 @@
 import { AlertTriangle, ArrowLeft, CheckSquare, LifeBuoy, Play, RotateCcw, Square } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { FollowUp } from "../domain/contracts"
+import type { DischargeType, FollowUp, ShowMeStatus } from "../domain/contracts"
 import { canApproveAndSeal, MAX_REPAIR_CYCLES, type RehearsalState } from "../domain/machine"
+import { cn } from "@/lib/utils"
 import { ClinicalStepper } from "./ClinicalStepper"
 import { TurnEvidenceCard } from "./EvidencePanels"
 import { useReportShellFrame } from "./ShellContinuity"
+
+const DISCHARGE_OPTIONS: readonly { value: DischargeType; label: string }[] = [
+  { value: "STANDARD", label: "Standard" },
+  { value: "LAMA", label: "LAMA" },
+]
+
+const SHOW_ME_OPTIONS: readonly { value: Exclude<ShowMeStatus, "NOT_REQUIRED">; label: string }[] = [
+  { value: "OBSERVED_SAFE", label: "Observed safely" },
+  { value: "CORRECTED_AT_BEDSIDE", label: "Corrected at bedside" },
+  { value: "CAREGIVER_DEMO", label: "Caregiver demo" },
+]
 
 export function Frame6Review({
   headingRef,
@@ -16,6 +28,9 @@ export function Frame6Review({
   onStopClip,
   onSetCheckedAnswers,
   onSetCheckedClip,
+  onSetDischargeType,
+  onSetLamaRisksExplained,
+  onSetShowMeStatus,
   onApproveAndSeal,
   onSelectFollowUp,
   onReteach,
@@ -34,6 +49,9 @@ export function Frame6Review({
   onStopClip: () => void
   onSetCheckedAnswers: (checked: boolean) => void
   onSetCheckedClip: (checked: boolean) => void
+  onSetDischargeType: (dischargeType: DischargeType) => void
+  onSetLamaRisksExplained: (checked: boolean) => void
+  onSetShowMeStatus: (status: ShowMeStatus) => void
   onApproveAndSeal: () => void
   onSelectFollowUp: (followUp: FollowUp) => void
   onReteach: () => void
@@ -315,6 +333,89 @@ export function Frame6Review({
                       <span>The reminder matches the card</span>
                     </label>
                   )}
+
+                  <div className="space-y-2 border-t border-[#D8E2EF] pt-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span id="f6-discharge-label" className="text-xs font-bold text-[#07164D]">
+                        Discharge
+                      </span>
+                      <div
+                        role="radiogroup"
+                        aria-labelledby="f6-discharge-label"
+                        className="inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#EEF4FF] p-1"
+                      >
+                        {DISCHARGE_OPTIONS.map(opt => {
+                          const selected = state.dischargeType === opt.value
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              disabled={isCommitting}
+                              onClick={() => onSetDischargeType(opt.value)}
+                              className={cn(
+                                "rounded-[var(--radius-inset)] px-3 py-1.5 text-xs font-semibold transition-colors duration-[140ms]",
+                                selected
+                                  ? "bg-[#0E3AD9] text-[#FFFFFF]"
+                                  : "bg-[#FFFFFF] text-[#07164D] hover:bg-[#DCE9FC]"
+                              )}
+                            >
+                              {opt.label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    {state.dischargeType === "LAMA" && (
+                      <label className="flex min-h-12 cursor-pointer items-center gap-3 border-l-2 border-[#D97706] pl-3 text-xs font-semibold text-[#07164D]">
+                        <input
+                          type="checkbox"
+                          disabled={isCommitting}
+                          checked={state.lamaRisksExplained}
+                          onChange={e => onSetLamaRisksExplained(e.target.checked)}
+                          className="size-5 shrink-0 accent-[#0E3AD9]"
+                        />
+                        <span>Risks of leaving explained to patient/attendant (NABH LAMA)</span>
+                      </label>
+                    )}
+
+                    {template.requiresShowMeCheck === true && (
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span id="f6-showme-label" className="text-xs font-bold text-[#07164D]">
+                          Show-Me check (AHRQ)
+                        </span>
+                        <div
+                          role="radiogroup"
+                          aria-labelledby="f6-showme-label"
+                          className="inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#EEF4FF] p-1"
+                        >
+                          {SHOW_ME_OPTIONS.map(opt => {
+                            const selected = state.showMeStatus === opt.value
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                disabled={isCommitting}
+                                onClick={() => onSetShowMeStatus(opt.value)}
+                                className={cn(
+                                  "rounded-[var(--radius-inset)] px-3 py-1.5 text-xs font-semibold transition-colors duration-[140ms]",
+                                  selected
+                                    ? "bg-[#0E3AD9] text-[#FFFFFF]"
+                                    : "bg-[#FFFFFF] text-[#07164D] hover:bg-[#DCE9FC]"
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {state.mode === "EVALUATOR" && (

@@ -25,6 +25,13 @@ export type Action =
   | "DECLINE_NOW" | "TAKE_NOW" | "WAIT" | "ASK_NURSE"
   | "DECLINE_RINSE" | "RINSE_EYE" | "HOLD_UNIDENTIFIED" | "TAKE_UNIDENTIFIED"
 export type FollowUp = "REEXPLAINED" | "CAREGIVER_HELP" | "FURTHER_COUNSELING"
+export type MedicationChange = "NEW" | "DOSE_CHANGED" | "STOP_OLD_MED"
+export type DischargeType = "STANDARD" | "LAMA"
+export type ShowMeStatus =
+  | "OBSERVED_SAFE"
+  | "CORRECTED_AT_BEDSIDE"
+  | "CAREGIVER_DEMO"
+  | "NOT_REQUIRED"
 export type ReceiptKind = "LIVE_REHEARSAL" | "EVALUATOR_DEMO" | "ASSISTED_FOLLOWUP"
 export type ClipDisposition = "ATTACHED" | "DECLINED" | "DEVICE_UNAVAILABLE" | "SCRIPTED" | "ASSISTED"
 export type Earcon = "MIC_LIVE" | "SLOT_RESULT" | "RECEIPT_SEALED"
@@ -40,10 +47,15 @@ export interface ScenarioRule {
   requireGroups: Action[][]
   veto: Action[]
 }
+export interface BilingualNote {
+  hi: string
+  en: string
+}
 export interface Template {
   templateId: TemplateId
   version: 1
   title: string
+  titleHi?: string
   provenance: "SYNTHETIC_RECONSTRUCTION"
   order: string
   teachPrompt: string
@@ -51,7 +63,14 @@ export interface Template {
   repairPrompts: Record<SlotId, string>
   scenario: ScenarioRule
   reminderPrompt: string
+  medicationChange?: MedicationChange
+  stoppedMedicineNote?: BilingualNote
+  redFlagWarning?: BilingualNote
+  wardHelpline?: string
+  followUpWindow?: BilingualNote
+  requiresShowMeCheck?: boolean
 }
+export type DischargeCard = Template
 export interface ScriptTurn {
   stage: Stage
   raw: string
@@ -131,6 +150,11 @@ export interface HumanReview {
   checkedClip: boolean
   followUp: FollowUp | null
 }
+export interface CardSnapshot {
+  titleHi?: string
+  titleEn?: string
+  medicationChange?: string
+}
 export interface ReceiptPayload {
   schemaVersion: 1
   parserVersion: "p1"
@@ -153,7 +177,12 @@ export interface ReceiptPayload {
   clipDisposition: ClipDisposition
   clip: ClipMeta | null
   review: HumanReview
+  dischargeType?: DischargeType
+  lamaRisksExplained?: boolean
+  showMeStatus?: ShowMeStatus
+  cardSnapshot?: CardSnapshot
 }
+export type TeachBackReceipt = ReceiptPayload
 export interface SessionRecord {
   sessionId: string
   createdAt: string
