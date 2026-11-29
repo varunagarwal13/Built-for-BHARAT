@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { AlertCircle, ArrowLeft, LifeBuoy, Play } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -75,6 +76,22 @@ export function Frame3Prepare({
   onChooseAnotherCard: () => void
 }) {
   useReportShellFrame("F3")
+  const [langChoice, setLangChoice] = useState<"hi" | "hinglish" | "en">(() =>
+    state.locale === "en-IN" ? "en" : "hi"
+  )
+
+  useEffect(() => {
+    setLangChoice(prev => {
+      if (state.locale === "en-IN") return "en"
+      return prev === "en" ? "hi" : prev
+    })
+  }, [state.locale])
+
+  const selectLanguagePill = (choice: "hi" | "hinglish" | "en", locale: Locale) => {
+    setLangChoice(choice)
+    onSelectLocale(locale)
+  }
+
   const template = state.template!
   const isLive = state.mode === "LIVE"
   const hardwareOk = !isLive || (capabilities.secureContext && capabilities.speechRecognition)
@@ -183,6 +200,7 @@ export function Frame3Prepare({
                   {(["Elder Self", "Caregiver Co-Verified"] as const).map(option => {
                     const selected = state.speaker === option
                     const inputId = option === "Elder Self" ? "speaker-elder" : "speaker-caregiver"
+                    const hintId = option === "Elder Self" ? "speaker-elder-hint" : undefined
                     return (
                       <div
                         key={option}
@@ -197,7 +215,8 @@ export function Frame3Prepare({
                           <RadioGroupItem
                             value={option}
                             id={inputId}
-                            className="size-5 border-[#07164D]"
+                            aria-describedby={hintId}
+                            className="size-5 shrink-0 border-[#07164D]"
                           />
                           <label
                             htmlFor={inputId}
@@ -206,6 +225,14 @@ export function Frame3Prepare({
                             {option}
                           </label>
                         </div>
+                        {option === "Elder Self" && (
+                          <p
+                            id={hintId}
+                            className="-mt-1.5 pb-3 pr-4 pl-[50px] text-xs leading-[1.4] text-[#07164D]/80"
+                          >
+                            Any adult or elder speaking for themselves
+                          </p>
+                        )}
                       </div>
                     )
                   })}
@@ -214,46 +241,39 @@ export function Frame3Prepare({
 
               <fieldset className="space-y-2.5">
                 <legend className="text-base font-bold text-[#07164D]">Speech language hint</legend>
-                <RadioGroup
-                  value={state.locale}
-                  onValueChange={v => onSelectLocale(v as Locale)}
-                  aria-label="Speech language hint"
-                  className="gap-0 border-t border-[#D8E2EF]"
-                >
+                <div role="group" aria-label="Speech language hint" className="flex flex-wrap gap-2.5">
                   {(
                     [
-                      { value: "hi-IN", label: "Hindi (India)", id: "locale-hi" },
-                      { value: "en-IN", label: "English (India)", id: "locale-en" },
+                      { key: "hi", label: "Hindi", locale: "hi-IN" },
+                      { key: "hinglish", label: "Hinglish (Hindi + English)", locale: "hi-IN" },
+                      { key: "en", label: "English", locale: "en-IN" },
                     ] as const
-                  ).map(item => {
-                    const selected = state.locale === item.value
+                  ).map(pill => {
+                    const active = langChoice === pill.key
                     return (
-                      <div
-                        key={item.value}
+                      <Button
+                        key={pill.key}
+                        type="button"
+                        variant="outline"
+                        aria-pressed={active}
+                        onClick={() => selectLanguagePill(pill.key, pill.locale)}
                         className={cn(
-                          "border-b border-[#D8E2EF] border-l-[3px] transition-colors duration-[140ms]",
-                          selected
-                            ? "border-l-[#0E3AD9] bg-[#EEF4FF]"
-                            : "border-l-transparent bg-[#FFFFFF] hover:bg-[#F8FAFD]"
+                          "min-h-12 rounded-[var(--control-radius)] px-4 font-semibold transition-colors duration-[140ms]",
+                          active
+                            ? "border-[#0E3AD9] bg-[#EEF4FF] text-[#07164D] ring-1 ring-[#0E3AD9]"
+                            : "border-[#D8E2EF] bg-[#FFFFFF] text-[#07164D] hover:bg-[#F8FAFD]"
                         )}
                       >
-                        <div className="flex min-h-[56px] items-center gap-3.5 px-4">
-                          <RadioGroupItem
-                            value={item.value}
-                            id={item.id}
-                            className="size-5 border-[#07164D]"
-                          />
-                          <label
-                            htmlFor={item.id}
-                            className="flex min-h-[56px] flex-1 cursor-pointer items-center font-semibold text-[#07164D]"
-                          >
-                            {item.label}
-                          </label>
-                        </div>
-                      </div>
+                        {pill.label}
+                      </Button>
                     )
                   })}
-                </RadioGroup>
+                </div>
+                {langChoice === "hinglish" && (
+                  <p className="border-l-[3px] border-[#0E3AD9] pl-3 text-sm text-[#07164D]/85">
+                    Mixed Hindi + English words (e.g., extra, tablet, morning) are scored natively.
+                  </p>
+                )}
               </fieldset>
 
               {isLive && (

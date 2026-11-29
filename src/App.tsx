@@ -929,6 +929,19 @@ export function App() {
           }}
           onRequestExit={() => requestDiscard("F2", state.originMode ?? state.consoleTab)}
           onUseEvaluatorExit={() => requestDiscard("F2", "EVALUATOR")}
+          onGoHome={() => {
+            if (sampleAbortRef.current) {
+              sampleAbortRef.current.aborted = true
+              sampleAbortRef.current.resolve?.()
+            }
+            audio.teardown()
+            audio.resetSessionBuffers()
+            setLiveInterim("")
+            setLiveFinals("")
+            setIsPlayingClip(false)
+            setExitPrompt(prev => ({ ...prev, open: false }))
+            dispatch({ type: "GO_HOME" })
+          }}
         />
       )}
 

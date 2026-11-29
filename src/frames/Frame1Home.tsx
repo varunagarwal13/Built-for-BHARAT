@@ -655,7 +655,7 @@ export function Frame1Home({
                 lang="hi-IN"
                 className="font-[family-name:var(--font-editorial)] text-2xl font-normal italic leading-[1.18] text-[#07164D] sm:text-3xl"
               >
-                Aur agar chai ho gayi?
+                अगर चाय पी ली हो तो?
               </p>
               <p className="mt-1.5 text-sm leading-[1.5] text-[#07164D]/85 sm:text-base">
                 What if you’ve already had tea?

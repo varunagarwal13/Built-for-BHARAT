@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { ArrowRight, LifeBuoy, Mic, Square, Volume2, VolumeX } from "lucide-react"
+import { ArrowRight, Home, LifeBuoy, Mic, Square, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MAX_REPAIR_CYCLES, type RehearsalState } from "../domain/machine"
 import { NurseDetailsDialog } from "./Dialogs"
@@ -28,6 +28,7 @@ export function Frame4TeachBack({
   onNurseHelp,
   onRequestExit,
   onUseEvaluatorExit,
+  onGoHome,
 }: {
   headingRef: React.RefObject<HTMLHeadingElement | null>
   state: RehearsalState
@@ -49,6 +50,7 @@ export function Frame4TeachBack({
   onNurseHelp: () => void
   onRequestExit: () => void
   onUseEvaluatorExit: () => void
+  onGoHome: () => void
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -81,23 +83,34 @@ export function Frame4TeachBack({
 
   const outcomeBanner =
     lastTurn && state.voiceState === "a_review"
-      ? lastTurn.result.outcome === "READY"
+      ? lastTurn.result.outcome === "READY" || lastTurn.result.outcome === "GREEN"
         ? {
           rail: "border-l-[#0E3AD9]",
+          statusRail: "border-l-[#059669]",
+          statusText: "Answer checked — Passed. Continue to the next step.",
           title: "3 of 3 matched — scenario question next",
         }
         : lastTurn.result.outcome === "RED"
           ? {
             rail: "border-l-[#DC2626]",
+            statusRail: "border-l-[#DC2626]",
+            statusText:
+              "Answer checked (0/3) — Ask the patient to explain dose & timing in their own words, or tap Nurse help.",
             title: "Acknowledgment only (0 of 3) — please explain the card in your own words",
           }
           : lastTurn.result.outcome === "UNCLEAR"
             ? {
               rail: "border-l-[#D97706]",
+              statusRail: "border-l-[#D97706]",
+              statusText:
+                "Answer checked — Needs repair. Review the gap below, tap Bolna shuru karein to retry, or tap Nurse help.",
               title: "Signal unclear — no reliable final answer",
             }
             : {
               rail: "border-l-[#D97706]",
+              statusRail: "border-l-[#D97706]",
+              statusText:
+                "Answer checked — Needs repair. Review the gap below, tap Bolna shuru karein to retry, or tap Nurse help.",
               title: "Needs repair before moving on",
             }
       : null
@@ -131,14 +144,25 @@ export function Frame4TeachBack({
             )}
           </div>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onRequestExit}
-          className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/70 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
-        >
-          Choose another card
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onRequestExit}
+            className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/70 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+          >
+            Choose another card
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onGoHome}
+            className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/55 bg-transparent px-4 font-semibold text-[#FFFFFF]/90 hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+          >
+            <Home className="size-4" aria-hidden="true" />
+            <span>Home</span>
+          </Button>
+        </div>
       </header>
 
       {/* Quiet Navy bedside field <=1080px, 8/4 grid >=960px, single quiet .045 inset */}
@@ -309,13 +333,20 @@ export function Frame4TeachBack({
                     )}
 
                     {hasAnyLiveInput && (
-                      <Button
-                        type="button"
-                        onClick={onFinishSpeech}
-                        className="elder-action elder-cta rounded-[var(--control-radius)] px-8 py-4 font-bold"
-                      >
-                        Jawab poora
-                      </Button>
+                      <>
+                        <Button
+                          type="button"
+                          onClick={onFinishSpeech}
+                          aria-describedby="f4-submit-action-desc"
+                          className="elder-action elder-cta rounded-[var(--control-radius)] px-8 py-4 font-bold"
+                        >
+                          Jawab poora
+                          <span aria-hidden="true"> · Check answer</span>
+                        </Button>
+                        <span id="f4-submit-action-desc" className="sr-only">
+                          Check answer
+                        </span>
+                      </>
                     )}
 
                     {hasLocalVoice &&
@@ -368,6 +399,14 @@ export function Frame4TeachBack({
 
           {state.voiceState === "a_review" && lastTurn && outcomeBanner && (
             <section className="space-y-6">
+              <div
+                role="status"
+                aria-live="polite"
+                className={`rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 ${outcomeBanner.statusRail} bg-[#EEF4FF] px-5 py-3 font-semibold text-[#07164D]`}
+              >
+                {outcomeBanner.statusText}
+              </div>
+
               <div
                 className={`rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 ${outcomeBanner.rail} bg-[#FFFFFF] p-6 text-[#07164D]`}
               >
