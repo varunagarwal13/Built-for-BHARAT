@@ -1,0 +1,7 @@
+services:
+  web:
+    image: discharge-teachback:1
+    build: .
+    pull_policy: never
+    ports:
+      - "3000:80"

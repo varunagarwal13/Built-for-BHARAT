@@ -1,0 +1,16 @@
+node_modules/
+dist/
+audit_export/
+.impeccable/
+scratch/
+work/
+forensic_work/
+test-results/
+playwright-report/
+.playwright-mcp/
+*.[mM][pP]4
+*.[wW][aA][vV]
+*.[zZ][iI][pP]
+.env
+.env.*
+!.env.example

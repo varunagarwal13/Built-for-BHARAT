@@ -1,0 +1,303 @@
+import { AlertCircle, ArrowLeft, LifeBuoy, Play } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { cn } from "@/lib/utils"
+import type { Locale, SpeakerTag, Template } from "../domain/contracts"
+import type { RehearsalState } from "../domain/machine"
+import { ClinicalStepper } from "./ClinicalStepper"
+import { NurseMotionButton } from "./NurseMotionPrimitives"
+import { useReportShellFrame } from "./ShellContinuity"
+
+function getStageAChecklistRows(template: Template): Array<{ label: string; summary: string }> {
+  if (template.templateId === "morning_tablet") {
+    return [
+      { label: "Dose", summary: "Half a sample tablet (0.5 tablet)" },
+      { label: "Timing & Food", summary: "Morning on an empty stomach" },
+      { label: "Precaution", summary: "No extra or double dose" },
+    ]
+  }
+  if (template.templateId === "eye_drop") {
+    return [
+      { label: "Dose", summary: "One sample drop (twice daily)" },
+      { label: "Timing & Food", summary: "Morning and evening" },
+      { label: "Precaution", summary: "Do not rinse eye with water" },
+    ]
+  }
+  if (template.templateId === "maternity_label") {
+    return [
+      { label: "Dose", summary: "One sample tablet" },
+      { label: "Timing & Food", summary: "Night after food" },
+      { label: "Precaution", summary: "Ask nurse if strip label is unclear" },
+    ]
+  }
+  return [
+    { label: "Dose", summary: template.expected.dose_qty ?? "Unspecified on card" },
+    { label: "Timing & Food", summary: template.expected.timing_food ?? "Unspecified on card" },
+    { label: "Precaution", summary: template.expected.prohibition_or_redflag ?? "Unspecified on card" },
+  ]
+}
+
+export function Frame3Prepare({
+  headingRef,
+  state,
+  capabilities,
+  onSelectSpeaker,
+  onSelectLocale,
+  onSetConsent,
+  onStartPractice,
+  onNurseHelp,
+  onChooseAnotherCard,
+}: {
+  headingRef: React.RefObject<HTMLHeadingElement | null>
+  state: RehearsalState
+  capabilities: { secureContext: boolean; speechRecognition: boolean }
+  onSelectSpeaker: (speaker: SpeakerTag) => void
+  onSelectLocale: (locale: Locale) => void
+  onSetConsent: (consented: boolean) => void
+  onStartPractice: () => void
+  onNurseHelp: () => void
+  onChooseAnotherCard: () => void
+}) {
+  useReportShellFrame("F3")
+  const template = state.template!
+  const isLive = state.mode === "LIVE"
+  const hardwareOk = !isLive || (capabilities.secureContext && capabilities.speechRecognition)
+  const canStart =
+    state.speaker !== null && (!isLive || (state.speechConsent && hardwareOk))
+
+  const hardwareReason = isLive
+    ? !capabilities.secureContext
+      ? "Live browser speech requires a secure HTTPS or localhost context. Use Evaluator presets or Nurse help."
+      : !capabilities.speechRecognition
+        ? "Web Speech recognition is unavailable in this browser. Use Evaluator presets or Nurse help."
+        : null
+    : null
+
+  const checklistRows = getStageAChecklistRows(template)
+
+  return (
+    <main data-frame="F3" data-voice-state="setup" className="py-6 sm:py-8">
+      <div className="nurse-container space-y-6">
+        <ClinicalStepper
+          activeStep={2}
+          actions={
+            <NurseMotionButton
+              type="button"
+              variant="outline"
+              onClick={onChooseAnotherCard}
+              icon={<ArrowLeft className="size-4" />}
+              className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+            >
+              Choose another card
+            </NurseMotionButton>
+          }
+        />
+
+        <div className="relative pb-2">
+          <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
+            Who will answer?
+          </h1>
+          <span
+            aria-hidden="true"
+            className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
+          />
+        </div>
+
+        {/* Single 16px shared-shadow sheet: Ice Light context (.42fr) + White decision (.58fr) */}
+        <section
+          aria-label="Sample order and respondent setup"
+          className="surface-sheet"
+        >
+          <div aria-hidden="true" className="h-[3px] bg-[#EEF4FF]">
+            <div className="h-full w-24 bg-[#0E3AD9]" />
+          </div>
+
+          <div className="grid grid-cols-1 divide-y divide-[#D8E2EF] min-[960px]:grid-cols-[minmax(240px,0.42fr)_minmax(0,0.58fr)] min-[960px]:divide-x min-[960px]:divide-y-0">
+            {/* Ice Light Context Panel */}
+            <div aria-label="Sample order" className="surface-context min-w-0 space-y-5 p-4 min-[960px]:p-6">
+              <div className="space-y-1 border-b border-[#D8E2EF] pb-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-xl font-bold text-[#07164D]">
+                    {template.title}{" "}
+                    <span className="font-[family-name:var(--font-evidence)] text-xs font-semibold text-[#07164D]/85">
+                      v{template.version}
+                    </span>
+                  </h2>
+                  <span className="font-[family-name:var(--font-evidence)] text-xs font-semibold text-[#0E3AD9]">
+                    {isLive ? "Live rehearsal" : "Scripted demo"}
+                  </span>
+                </div>
+              </div>
+
+              <p lang="hi-IN" className="nurse-body font-bold text-[#07164D]">
+                {template.order}
+              </p>
+
+              <dl className="divide-y divide-[#D8E2EF] border-y border-[#D8E2EF]">
+                {checklistRows.map(row => (
+                  <div key={row.label} className="py-2.5 text-sm">
+                    <dt className="font-bold text-[#07164D]">{row.label}</dt>
+                    <dd className="mt-0.5 text-[#07164D]/85">{row.summary}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              <div className="border-l-[3px] border-[#0E3AD9] pl-3 text-sm text-[#07164D]">
+                <p className="font-bold">Bedside Tip</p>
+                <p className="mt-0.5 text-[#07164D]/85">
+                  Read the order aloud once, then hand the high-contrast screen to the speaker.
+                </p>
+              </div>
+            </div>
+
+            {/* White Decision Form (24px desktop, 16px mobile) */}
+            <div aria-label="Respondent and speech setup" className="surface-decision min-w-0 space-y-6 p-4 min-[960px]:p-6">
+              <fieldset className="space-y-2.5">
+                <legend className="text-base font-bold text-[#07164D]">Observed speaker</legend>
+                <p id="speaker-guidance" className="text-sm text-[#07164D]/85">
+                  Choose who will answer both questions.
+                </p>
+                <RadioGroup
+                  value={state.speaker ?? ""}
+                  onValueChange={v => onSelectSpeaker(v as SpeakerTag)}
+                  aria-label="Choose who will answer both questions."
+                  aria-describedby="speaker-guidance"
+                  className="gap-0 border-t border-[#D8E2EF]"
+                >
+                  {(["Elder Self", "Caregiver Co-Verified"] as const).map(option => {
+                    const selected = state.speaker === option
+                    const inputId = option === "Elder Self" ? "speaker-elder" : "speaker-caregiver"
+                    return (
+                      <div
+                        key={option}
+                        className={cn(
+                          "border-b border-[#D8E2EF] border-l-[3px] transition-colors duration-[140ms]",
+                          selected
+                            ? "border-l-[#0E3AD9] bg-[#EEF4FF]"
+                            : "border-l-transparent bg-[#FFFFFF] hover:bg-[#F8FAFD]"
+                        )}
+                      >
+                        <div className="flex min-h-[56px] items-center gap-3.5 px-4">
+                          <RadioGroupItem
+                            value={option}
+                            id={inputId}
+                            className="size-5 border-[#07164D]"
+                          />
+                          <label
+                            htmlFor={inputId}
+                            className="flex min-h-[56px] flex-1 cursor-pointer items-center font-semibold text-[#07164D]"
+                          >
+                            {option}
+                          </label>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </RadioGroup>
+              </fieldset>
+
+              <fieldset className="space-y-2.5">
+                <legend className="text-base font-bold text-[#07164D]">Speech language hint</legend>
+                <RadioGroup
+                  value={state.locale}
+                  onValueChange={v => onSelectLocale(v as Locale)}
+                  aria-label="Speech language hint"
+                  className="gap-0 border-t border-[#D8E2EF]"
+                >
+                  {(
+                    [
+                      { value: "hi-IN", label: "Hindi (India)", id: "locale-hi" },
+                      { value: "en-IN", label: "English (India)", id: "locale-en" },
+                    ] as const
+                  ).map(item => {
+                    const selected = state.locale === item.value
+                    return (
+                      <div
+                        key={item.value}
+                        className={cn(
+                          "border-b border-[#D8E2EF] border-l-[3px] transition-colors duration-[140ms]",
+                          selected
+                            ? "border-l-[#0E3AD9] bg-[#EEF4FF]"
+                            : "border-l-transparent bg-[#FFFFFF] hover:bg-[#F8FAFD]"
+                        )}
+                      >
+                        <div className="flex min-h-[56px] items-center gap-3.5 px-4">
+                          <RadioGroupItem
+                            value={item.value}
+                            id={item.id}
+                            className="size-5 border-[#07164D]"
+                          />
+                          <label
+                            htmlFor={item.id}
+                            className="flex min-h-[56px] flex-1 cursor-pointer items-center font-semibold text-[#07164D]"
+                          >
+                            {item.label}
+                          </label>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </RadioGroup>
+              </fieldset>
+
+              {isLive && (
+                <div className="space-y-2.5 border-t border-[#D8E2EF] pt-5">
+                  <p className="text-sm font-semibold text-[#07164D]">
+                    Browser speech may be processed online. Use only this sample.
+                  </p>
+                  <label className="flex min-h-12 cursor-pointer items-center gap-3 text-sm font-semibold text-[#07164D]">
+                    <input
+                      type="checkbox"
+                      checked={state.speechConsent}
+                      onChange={e => onSetConsent(e.target.checked)}
+                      aria-describedby={!state.speechConsent ? "consent-guidance" : undefined}
+                      className="size-5 shrink-0 accent-[#0E3AD9]"
+                    />
+                    <span>Allow browser speech for this sample</span>
+                  </label>
+                  {!state.speechConsent && (
+                    <p id="consent-guidance" className="text-sm text-[#07164D]/85">
+                      Confirm browser speech consent before starting live rehearsal.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {hardwareReason && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 border-l-4 border-[#D97706] bg-[#EEF4FF] px-4 py-3 text-sm font-semibold text-[#07164D]"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0 text-[#D97706]" aria-hidden="true" />
+                  <span>{hardwareReason}</span>
+                </div>
+              )}
+
+              <div className="action-row flex flex-wrap gap-3 pt-1">
+                <NurseMotionButton
+                  type="button"
+                  disabled={!canStart}
+                  onClick={onStartPractice}
+                  icon={<Play className="size-4" />}
+                  className="primary-action min-h-12 rounded-[var(--control-radius)] px-6 font-bold opacity-100 disabled:opacity-45"
+                >
+                  Start practice
+                </NurseMotionButton>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={state.speaker === null}
+                  onClick={onNurseHelp}
+                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                >
+                  <LifeBuoy className="size-4" aria-hidden="true" />
+                  <span>Nurse help</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  )
+}

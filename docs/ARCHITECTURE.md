@@ -1,0 +1,279 @@
+# Discharge Teach-Back · Architecture
+
+## Data path and trust boundary
+
+Nginx serves a static Vite build. React holds one in-memory rehearsal. Live final segments and bundled evaluator turns enter the same `parseMedicalTeachBack(input: ParseInput): ParseResult`. The reducer checks the current question, respondent and revision, appends the evidence and decides which control to expose. The counselor path records a human observation and can exit without any machine score. Only the review screen may request a durable commit. The compiled app never sends a transcript, recording or receipt to an application server.
+
+A browser may send *live* speech to its recognition provider. Show “Browser speech may be processed online. Use only this sample.” before consent. TTS in evaluator mode selects only installed local voices. Runtime imports, font CSS, icons and seed data must resolve from the same build. Google Antigravity, Context7, Playwright MCP and the shadcn registry are build-time authoring tools. [Browser speech processing](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API/Using_the_Web_Speech_API) · [TTS local voices](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesisVoice/localService)
+
+## Binding a turn
+
+The reducer issues a fresh numeric token for each input/playback request. Each callback captures that token and the session ID. Ignore callbacks whose token, session, speaker or active stage changed. Only explicit taps can start an input, advance past review or approve. The controller owns resources outside React render. Register cleanup for unmount, route departure, pagehide, visibility loss, permission revocation and track ended. Discard a take interrupted during recording. A hidden tab can delay timers.
+
+At F3, detect secure context and the unprefixed or webkit-prefixed SpeechRecognition constructor. Set lang to hi-IN or en-IN, interimResults to true, continuous to true where supported and request up to three alternatives. Some engines provide only one. Use the best transcript as raw text; if available alternatives disagree on dose, frequency, negation or scenario action, mark the turn uncertain. Never choose the hypothesis closest to the order. Treat browser confidence as a hint. Index final segments by recognition run and result index so repeated result events cannot duplicate “do.” Interim and missing finals cannot be scored. On natural end retain known finals and allow a new user-initiated segment. At “Jawab poora,” stop, drain the current run through end and then parse a frozen snapshot. Ignore stale interim events.
+
+The parser keeps original offsets, limits negation to the current clause, and resolves number–unit and frequency phrases separately. One pure entry point covers both stages. The reducer must receive independent Stage B evidence after READY, and must check both gates again at F6. A TTS utterance's text never enters the live recognizer input adapter. The evaluator submits its seed string exactly once at synthesis end, skip, error or bounded synthesis timeout.
+
+## One microphone owner
+
+| Moment | Owner and allowed effects |
+|---|---|
+| Prompt or clip playback | Output only. Close the prior input first. Stop and drain output before opening input. On a cancelled prompt without a trustworthy end signal, keep live capture off and offer silent text/retry. |
+| Stage A, repair or Stage B | Recognition is the sole input owner. Use result activity to show a textual listening indicator. No getUserMedia call, live level meter, recorder, TTS, oscillator or reminder playback. |
+| Question finished | Stop once if active. Await the matched run's actual end. A 2-second timeout is an error path, never an end substitute. After all ASR ends, wait at least 250 ms measured from end. Elapsed gaps already spent reading a screen count. |
+| Passed A+B, record tap | Require the same respondent, consent, visible tab and a free owner. Use one new getUserMedia({audio:true}) stream. The recorder and the analyser share it. Never monitor the mic through speakers. Handle unsupported APIs or a denied/busy device with retry or explicit clip omission. |
+| Stop, cancel or failure | Stop recorder once, wait for final dataavailable and stop, stop every stream track, disconnect analyser/source, close owned AudioContexts and clear handlers/timers. Dispose any late-arriving stream immediately. A failed stop or timeout discards the entire take. |
+
+**Release barrier reference.** Attach the latch immediately after constructing the recognizer and before start(). Retain the returned function for the current run. Call it when a final turn requires shutdown; retain the completed promise and end timestamp until a new recognizer starts. A recorder request must await the latest successful barrier. Mark an errored turn unscorable regardless of whether end eventually arrives. end means the service disconnected; 250 ms is a conservative app setting and a device may remain busy. [Recognition end event](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/end_event) · [Mic permissions and secure context](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia)
+
+```ts
+export function armRelease(recognition: EventTarget & { stop(): void }) {
+  let endedAt: number | undefined
+  let requested = false
+  const ended = new Promise<void>((resolve) => {
+    recognition.addEventListener("end", () => {
+      endedAt = performance.now()
+      resolve()
+    }, { once: true })
+  })
+  return async function release(): Promise<void> {
+    if (!requested && endedAt === undefined) {
+      requested = true
+      recognition.stop()
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([ended, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Recognition end missing")), 2000)
+      })])
+    } finally {
+      clearTimeout(timer)
+    }
+    const remaining = Math.max(0, 250 - (performance.now() - endedAt!))
+    if (remaining > 0) await new Promise<void>(r => setTimeout(r, Math.ceil(remaining)))
+  }
+}
+```
+
+Keep a synchronous owner reservation around every async acquisition. On `NotAllowedError` show the permission fallback. On `NotReadableError` release all owned tracks, keep ASR disabled and offer an explicit retry. If a permission dialog stays open, allow cancellation via a generation change. When a superseded getUserMedia promise eventually resolves, stop its tracks without attaching a recorder. Missing ASR end disables recording for that run. Assisted and evaluator paths remain accessible. HTTP LAN uses these paths even if pure-TS hashing works.
+
+## Record and check the reminder
+
+1. After A+B and release, the record tap grants separate permission for local clip storage. Resume a gesture-created AudioContext where required. If no audio input is available, allow recording to be declined or marked unavailable.
+2. Choose the first supported type from audio/webm;codecs=opus, audio/mp4, audio/webm and audio/ogg;codecs=opus. If explicit candidates fail, try the browser default constructor once. Use the actual recorder.mimeType or the first nonempty chunk's type when forming the Blob. A format being recordable does not guarantee this browser can decode it.
+3. Arm start, dataavailable, stop and error listeners **before** calling start(). Collect only nonempty chunks. Show “Preparing microphone” while the recorder starts. Begin the silent countdown and the 5,000 ms stop timer at the recorder's actual **start event**. Startup latency can consume part of the take if the timer starts at the method call. On startup timeout discard the take, including late events. Confirm track liveness, actual elapsed time and decoded duration. Cancel on backgrounding. Treat zero-byte output, suspended audio analysis, large timer drift or early track loss as a failed capture.
+4. For the level display attach createMediaStreamSource(stream) → AnalyserNode (fftSize 1024), without an audible destination. Read Float32 time-domain samples about every 100 ms. Display quiet/activity/overload using RMS and near-full-scale sample count. All-silence or repeated saturation proposes a retake; persistent noise needs human listening. Prototype retake thresholds: peak RMS below 0.003 for the whole take, or at least 20% of analysed frames with over 5% of samples at |x| ≥ 0.99. Never set linguistic quality or clinical status from volume. Tremor, accent and a slow voice are not failure conditions.
+5. Decode the complete container. The encoder accepts 4.90–5.25 seconds for capture/codec tolerance, trims excess tail and zero-pads at most 100 ms for an exact five-second file. Do not accept an interrupted take merely because its duration fits. Keep the encoded WAV only. Require a complete review listen and the content confirmation at F6. If the sentence does not fit, capture a shorter complete phrase or omit the clip. [Complete-buffer decode](https://developer.mozilla.org/en-US/docs/Web/API/BaseAudioContext/decodeAudioData) · [Recorder chunk delivery](https://www.w3.org/TR/mediastream-recording/)
+
+### PCM encoder
+
+The following module uses a caller-owned context. The caller closes it in finally after decoding. Output is mono, 16-bit signed PCM, little endian, using the decoded sample rate. RIFF size equals file size minus eight. The data chunk begins at offset 44.
+
+```ts
+export async function encodeWav(container: Blob, context: BaseAudioContext): Promise<Blob> {
+  const audio = await context.decodeAudioData(await container.arrayBuffer())
+  if (audio.duration < 4.9 || audio.duration > 5.25) throw new Error("Retake five seconds")
+  const frames = 5 * audio.sampleRate
+  const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i))
+  if (channels.length === 0) throw new Error("No audio channel")
+  const bytes = new ArrayBuffer(44 + frames * 2)
+  const view = new DataView(bytes)
+  const tag = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i))
+  }
+  tag(0, "RIFF")
+  view.setUint32(4, bytes.byteLength - 8, true)
+  tag(8, "WAVE")
+  tag(12, "fmt ")
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, audio.sampleRate, true)
+  view.setUint32(28, audio.sampleRate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  tag(36, "data")
+  view.setUint32(40, frames * 2, true)
+  const available = Math.min(frames, audio.length)
+  for (let i = 0; i < available; i++) {
+    let sum = 0
+    for (const channel of channels) sum += channel[i]
+    const mono = Math.max(-1, Math.min(1, sum / channels.length))
+    if (!Number.isFinite(mono)) throw new Error("Invalid audio sample")
+    const pcm = Math.round(mono * (mono < 0 ? 32768 : 32767))
+    view.setInt16(44 + 2 * i, pcm, true)
+  }
+  return new Blob([bytes], { type: "audio/wav" })
+}
+```
+
+Preview the actual WAV through an audio element or a button controlling one. Clear old object URLs after replacement/unmount, and after the download has begun. Export an ordinary WAV file that the family can attach; the app never sends a WhatsApp message. Inline player support on each WhatsApp/iOS/device combination is a device acceptance item.
+
+## Three audible cues
+
+Synthesize short, low-gain sine tones in a resumed AudioContext, with 8 ms attack/release and peak gain 0.05. Supply a visible equivalent for every cue. (1) Mic Live: 600 Hz for 65 ms immediately **before** recognition begins. (2) Slot result: 400→300 Hz for a blocked turn or 500→650 Hz for a matched turn, two 65 ms tones after recognition ends. (3) Receipt sealed: 520→660→780 Hz, 55 ms per tone, after the approved write commits. A follow-up save has a neutral text confirmation. Disallow cue overlap with speech, ASR and the recorder. Await output completion plus a 250 ms quiet gap before input. Autoplay denial leaves the visual cues in place. An OS screen reader can also emit speech; offer the manual start tap once the prompt has finished.
+
+## Canonical receipts
+
+Persist v1 plain JSON only. Keys sort recursively by UTF-16 code units, arrays retain order, numbers are finite safe integers, timestamps are UTC ISO strings and absence is explicit null. The raw transcript remains exactly as captured, including its script; normalization belongs to parsing. UTF-8 encode the resulting string. Hash the complete PCM file separately and include that hex digest, byte length, sample rate, duration and speaker in the sealed payload. Exclude the receipt digest itself. Store the outer SHA-256 as 64 lowercase ASCII hex characters. Avoid hashing a Blob URL, JSON indentation or unordered database rows.
+
+```ts
+export function canonicalJSON(value: unknown): string {
+  if (value === null || typeof value === "boolean" || typeof value === "string") {
+    return JSON.stringify(value)
+  }
+  if (typeof value === "number" && Number.isSafeInteger(value)) return JSON.stringify(value)
+  if (Array.isArray(value)) return "[" + Array.from(value, canonicalJSON).join(",") + "]"
+  if (typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype) {
+    const obj = value as Record<string, unknown>
+    return "{" + Object.keys(obj).sort().map(key =>
+      JSON.stringify(key) + ":" + canonicalJSON(obj[key])
+    ).join(",") + "}"
+  }
+  throw new TypeError("Receipt contains a non-JSON value")
+}
+```
+
+### SHA-256, native and portable
+
+Both paths take bytes. The fallback uses 64 SHA-256 rounds per 512-bit block and the big-endian 64-bit bit length. The input size in this app is bounded by a receipt or one short WAV. Never substitute a noncryptographic checksum. [NIST Secure Hash Standard](https://www.nist.gov/publications/secure-hash-standard) · [SubtleCrypto secure context](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto)
+
+```ts
+const roundConstants = Uint32Array.of(
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+)
+const rotate = (word: number, bits: number) => (word >>> bits) | (word << (32 - bits))
+
+export function sha256Portable(input: Uint8Array): string {
+  const padded = new Uint8Array(Math.ceil((input.length + 9) / 64) * 64)
+  padded.set(input)
+  padded[input.length] = 0x80
+  const view = new DataView(padded.buffer)
+  view.setBigUint64(padded.length - 8, BigInt(input.length) * 8n, false)
+  const hash = Uint32Array.of(0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+    0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19)
+  const words = new Uint32Array(64)
+  for (let block = 0; block < padded.length; block += 64) {
+    for (let i = 0; i < 16; i++) words[i] = view.getUint32(block + 4 * i, false)
+    for (let i = 16; i < 64; i++) {
+      const x = words[i - 15], y = words[i - 2]
+      const s0 = rotate(x, 7) ^ rotate(x, 18) ^ (x >>> 3)
+      const s1 = rotate(y, 17) ^ rotate(y, 19) ^ (y >>> 10)
+      words[i] = words[i - 16] + s0 + words[i - 7] + s1
+    }
+    let [a,b,c,d,e,f,g,h] = hash
+    for (let i = 0; i < 64; i++) {
+      const choice = (e & f) ^ (~e & g)
+      const majority = (a & b) ^ (a & c) ^ (b & c)
+      const upper1 = rotate(e, 6) ^ rotate(e, 11) ^ rotate(e, 25)
+      const upper0 = rotate(a, 2) ^ rotate(a, 13) ^ rotate(a, 22)
+      const t1 = (h + upper1 + choice + roundConstants[i] + words[i]) >>> 0
+      const t2 = (upper0 + majority) >>> 0
+      h = g
+      g = f
+      f = e
+      e = (d + t1) >>> 0
+      d = c
+      c = b
+      b = a
+      a = (t1 + t2) >>> 0
+    }
+    const working = [a,b,c,d,e,f,g,h]
+    for (let i = 0; i < 8; i++) hash[i] += working[i]
+  }
+  return Array.from(hash, word => word.toString(16).padStart(8, "0")).join("")
+}
+
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const subtle = globalThis.crypto?.subtle
+  if (subtle?.digest) {
+    try {
+      const digest = await subtle.digest("SHA-256", new Uint8Array(bytes))
+      return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("")
+    } catch {
+      // The browser may expose the interface while disabling the operation.
+    }
+  }
+  return sha256Portable(bytes)
+}
+```
+
+For IDs use 16 bytes from crypto.getRandomValues, serialized as 32 lowercase hex digits. A weak random fallback is unnecessary: block the save with a clear storage error if the browser lacks randomness. A local digest makes independent comparison possible. A device owner can rewrite a payload and rehash it. This prototype has no hospital identity provider, trusted timestamp or signing key.
+
+Compute canonical bytes and WAV hash before opening the Dexie write transaction. Commit the payload and optional audio together using add(). On quota or write failure remain in F6 with the frozen attempt available for retry. File 4 defines idempotency, validation and the two tables. On readback, validate structure before hashing and compare the indexed envelope fields with the payload. Block reminder playback on any mismatch.
+
+## Exact deployment files
+
+### Dockerfile
+
+```dockerfile
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM nginx:alpine
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/ /usr/share/nginx/html/
+EXPOSE 80
+```
+
+### nginx.conf
+
+```nginx
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}
+```
+
+### docker-compose.yml
+
+```yaml
+services:
+  web:
+    image: discharge-teachback:1
+    build: .
+    pull_policy: never
+    ports:
+      - "3000:80"
+```
+
+### .env.example
+
+```dotenv
+# Optional example placeholders. The application does not read these.
+EXAMPLE_SITE_LABEL=replace-with-demo-label
+EXAMPLE_REVIEWER_ROLE=replace-with-demo-role
+```
+
+Also commit a .dockerignore excluding node_modules, dist, .git, .env, .env.*, test-results and playwright-report, with !.env.example last. This keeps host-native modules and local configuration out of the Linux build. Commit the lockfile generated for the chosen React 19 / compatible Vite toolchain; use Node 22.12 or newer within major 22 and ES2022+DOM in TypeScript. Set package.json build script to `tsc --noEmit -p tsconfig.app.json && vite build`. Put Fontsource imports, including Instrument Serif 400 italic, in the app entry. [Vite requirements](https://vite.dev/guide/) · [shadcn Vite integration](https://ui.shadcn.com/docs/installation/vite)
+
+**Clean start.** With no .env, run `docker compose up --build` and open http://localhost:3000. GET /review should return the SPA; a missing /assets/ file should return 404. Browser navigation without a live draft redirects to F2. A second service, Vite dev port, proxy API or backend health port would break the single-port evaluation.
+
+**Air-gapped start.** A first build needs cached or downloadable base images and npm dependencies. On a connected machine build for the judge's OS/CPU architecture, run `docker image save -o discharge-teachback.tar discharge-teachback:1` and transfer the saved image and compose file. Run `docker image load -i discharge-teachback.tar` then `docker compose up --no-build --pull never`. Keep the container reachable from the browser and disconnect WAN. Exercise all five bundled presets with both a local voice and synthesis disabled. This covers an offline judge without implying a cold registry build or live vendor ASR works offline. [Docker image save](https://docs.docker.com/reference/cli/docker/image/save/)
+
+## Reference checks performed
+
+The four TypeScript reference blocks in this file and the File 4 domain declarations compiled with strict TypeScript and an ES2022/DOM target. The full JSON seed type-checked against Seed. Native and portable SHA-256 matched an independent implementation on 20 inputs, including Unicode, padding boundaries, WAV-sized bytes and one million “a” characters. A browser test on a locally intercepted insecure HTTP origin confirmed that subtle was absent and the fallback produced the known “abc” digest. Concurrent release requests stopped a mock recognition run once. Missing end rejected the handoff.
+
+In desktop Chrome 158.0.8127.88, an initial synthetic capture timed from the start() **call** decoded to only 4.14 seconds and the encoder rejected it. Timing from the recorder's start **event** produced a synthetic WebM/Opus take that decoded and round-tripped as 5.000 seconds of mono PCM16 at 48,000 Hz, 480,044 bytes including its RIFF header. This test used a generated tone, with no participant recording. Docker Compose parsed the supplied configuration without .env and exposed only 3000:80. Application click-through, Docker image build, Android hardware release, iOS/WhatsApp playback and bedside validation remain implementation acceptance tests.

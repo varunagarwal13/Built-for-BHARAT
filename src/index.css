@@ -1,0 +1,367 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme {
+  --color-cobalt: #0E3AD9;
+  --color-butter: #FFE066;
+  --color-navy: #07164D;
+  --color-ice: #DCE9FC;
+  --color-ice-deep: #C8DCF8;
+  --color-ice-light: #EEF4FF;
+  --color-white: #FFFFFF;
+  --color-frost: #F8FAFD;
+  --color-hairline: #D8E2EF;
+  --color-sealed: #059669;
+  --color-stop: #DC2626;
+  --color-repair: #D97706;
+  --font-sans: "Plus Jakarta Sans", sans-serif;
+  --font-editorial: "Instrument Serif", serif;
+  --font-evidence: "JetBrains Mono", monospace;
+}
+
+@theme inline {
+  --color-background: var(--color-white);
+  --color-foreground: var(--color-navy);
+  --color-card: var(--color-white);
+  --color-card-foreground: var(--color-navy);
+  --color-popover: var(--color-white);
+  --color-popover-foreground: var(--color-navy);
+  --color-primary: var(--color-cobalt);
+  --color-primary-foreground: var(--color-white);
+  --color-secondary: var(--color-ice-light);
+  --color-secondary-foreground: var(--color-navy);
+  --color-muted: var(--color-frost);
+  --color-muted-foreground: var(--color-navy);
+  --color-accent: var(--color-ice);
+  --color-accent-foreground: var(--color-navy);
+  --color-destructive: var(--color-stop);
+  --color-destructive-foreground: var(--color-white);
+  --color-border: var(--color-hairline);
+  --color-input: var(--color-hairline);
+  --color-ring: var(--color-cobalt);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+:root {
+  --radius: 0.5rem;
+  --surface-gutter: clamp(1rem, 3.33vw, 3rem);
+  --surface-gap: clamp(0.75rem, 1.5vw, 1.5rem);
+  --surface-radius: 16px;
+  --control-radius: 8px;
+  --sheet-shadow: 0 2px 3px rgb(7 22 77 / 0.035), 0 12px 28px rgb(7 22 77 / 0.075);
+
+  --gutter: var(--surface-gutter);
+  --gap: var(--surface-gap);
+  --hero: clamp(3rem, 7.2vw, 6.5rem);
+  --display: clamp(4.5rem, 13vw, 12rem);
+  --nurse-h1: clamp(2rem, 3.2vw, 3rem);
+  --nurse-body: clamp(1rem, 1.18vw, 1.125rem);
+  --elder-question: clamp(2rem, 3.7vw, 3.5rem);
+  --elder-body: max(1.375rem, 22px);
+  --radius-control: var(--control-radius);
+  --radius-inset: 4px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --cobalt: #0E3AD9;
+  --butter: #FFE066;
+  --navy: #07164D;
+  --elder-navy: #07164D;
+  --white: #FFFFFF;
+  --frost: #F8FAFD;
+  --ice: #DCE9FC;
+  --ice-deep: #C8DCF8;
+  --ice-light: #EEF4FF;
+  --hairline: #D8E2EF;
+  --stop-rail: #DC2626;
+  --repair-rail: #D97706;
+  --sealed-rail: #059669;
+  --font-body: "Plus Jakarta Sans", sans-serif;
+  --font-hero: "Instrument Serif", serif;
+  --font-evidence: "JetBrains Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  accent-color: var(--color-cobalt);
+  font-synthesis: none;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-synthesis: none;
+  color: var(--color-navy);
+  background-color: var(--color-white);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background-color: var(--color-butter);
+  color: var(--color-navy);
+}
+
+/* F1 Cobalt Opening & Margins Blueprint Grid */
+[data-frame="F1"] {
+  min-height: 100svh;
+  background-color: var(--color-cobalt);
+  color: var(--color-white);
+}
+
+.cobalt-blueprint-hero {
+  background-color: var(--color-cobalt);
+}
+
+.cobalt-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+@media (max-width: 959px) {
+  .cobalt-grid-margins {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.85) 0%,
+      rgba(0, 0, 0, 0.35) 60%,
+      transparent 76%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.85) 0%,
+      rgba(0, 0, 0, 0.35) 60%,
+      transparent 76%
+    );
+  }
+}
+
+@media (min-width: 960px) {
+  .cobalt-grid-margins {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      rgba(0, 0, 0, 0.9) 0%,
+      rgba(0, 0, 0, 0.35) 38%,
+      transparent 56%,
+      transparent 92%,
+      rgba(0, 0, 0, 0.85) 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      rgba(0, 0, 0, 0.9) 0%,
+      rgba(0, 0, 0, 0.35) 38%,
+      transparent 56%,
+      transparent 92%,
+      rgba(0, 0, 0, 0.85) 100%
+    );
+  }
+}
+
+.hero-display {
+  font-size: var(--hero);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+}
+
+.hero-word {
+  color: var(--color-butter);
+  font-family: var(--font-editorial);
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+/* Three Functional Surfaces: Canvas Frost, Context Ice Light, Decision White */
+[data-frame="F2"],
+[data-frame="F3"],
+[data-frame="F6"],
+[data-frame="F7"] {
+  min-height: 100dvh;
+  background-color: var(--color-frost);
+  color: var(--color-navy);
+}
+
+.nurse-container {
+  width: min(1280px, calc(100% - 2 * var(--surface-gutter)));
+  margin-inline: auto;
+}
+
+.nurse-h1 {
+  font-size: var(--nurse-h1);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+.nurse-body {
+  font-size: var(--nurse-body);
+  line-height: 1.5;
+}
+
+@layer components {
+  .clinical-card,
+  .surface-sheet {
+    background-color: var(--color-white);
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--surface-radius);
+    box-shadow: var(--sheet-shadow);
+    overflow: hidden;
+  }
+
+  .surface-context {
+    background-color: var(--color-ice-light);
+  }
+
+  .surface-decision {
+    background-color: var(--color-white);
+  }
+}
+
+@keyframes nurse-rule-enter {
+  from {
+    transform: scaleX(0.65);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.nurse-heading-rule {
+  transform-origin: left center;
+  animation: nurse-rule-enter 180ms var(--ease-out) both;
+}
+
+.primary-action {
+  background-color: var(--color-cobalt);
+  color: var(--color-white);
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.primary-action:hover:not(:disabled) {
+  background-color: var(--color-navy);
+  color: var(--color-white);
+}
+
+.console-tab-active,
+.console-tab-active:hover:not(:disabled),
+.console-tab-active:focus-visible {
+  background-color: var(--color-cobalt);
+  color: var(--color-white);
+  border-color: var(--color-cobalt);
+}
+
+.console-tab-active:focus-visible {
+  outline: 3px solid var(--color-navy);
+  box-shadow: 0 0 0 6px var(--color-white);
+}
+
+/* Bedside surfaces: F4 & F5 in Deep Elder Navy, >=22px throughout */
+[data-frame="F4"],
+[data-frame="F5"] {
+  min-height: 100dvh;
+  background-color: var(--color-navy);
+  color: var(--color-white);
+  font-size: var(--elder-body);
+  line-height: 1.45;
+}
+
+.bedside-inset {
+  background-color: rgb(255 255 255 / 0.045);
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: var(--surface-radius);
+}
+
+.elder-prompt {
+  font-size: var(--elder-question);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  max-width: 26ch;
+}
+
+.elder-action {
+  background-color: var(--color-butter);
+  color: var(--color-navy);
+  transition: box-shadow 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+
+.elder-action:hover:not(:disabled) {
+  background-color: var(--color-butter);
+  color: var(--color-navy);
+  box-shadow: inset 0 0 0 2px var(--color-navy);
+}
+
+.elder-surface :is(button, label, small, [role="status"], [role="alert"], p, span, mark, li) {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.elder-surface .elder-prompt {
+  font-size: var(--elder-question);
+  line-height: 1.2;
+}
+
+.elder-surface .elder-cta {
+  font-size: var(--elder-body);
+  line-height: 1.35;
+  min-height: 64px;
+}
+
+/* Minimum 48px touch targets on controls */
+button:not([role="radio"]),
+[role="button"],
+input[type="radio"] + label,
+summary,
+.tap-target {
+  min-height: 48px;
+  min-width: 48px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+
+h1[tabindex="-1"]:focus,
+h1[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
+.primary-action:focus-visible,
+.elder-action:focus-visible {
+  outline: 3px solid var(--color-navy);
+  box-shadow: 0 0 0 6px var(--color-white);
+}
+
+.evidence {
+  font-family: var(--font-evidence);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.action-row {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nurse-heading-rule,
+  .primary-action,
+  .elder-action {
+    animation: none !important;
+    transition: none !important;
+  }
+}

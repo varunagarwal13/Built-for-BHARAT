@@ -1,0 +1,858 @@
+{
+  "schemaVersion": 1,
+  "dictionaryVersion": "d1",
+  "parserVersion": "p1",
+  "lexicon": [
+    {
+      "id": "half",
+      "roman": "aadhi",
+      "devanagari": "आधी",
+      "aliases": [
+        "aadha",
+        "adha",
+        "आधा",
+        "0.5",
+        "०.५",
+        "1/2",
+        "½"
+      ]
+    },
+    {
+      "id": "one",
+      "roman": "ek",
+      "devanagari": "एक",
+      "aliases": [
+        "1",
+        "१",
+        "one"
+      ]
+    },
+    {
+      "id": "two",
+      "roman": "do",
+      "devanagari": "दो",
+      "aliases": [
+        "2",
+        "२",
+        "two"
+      ]
+    },
+    {
+      "id": "whole",
+      "roman": "poori",
+      "devanagari": "पूरी",
+      "aliases": [
+        "puri",
+        "poora",
+        "पूरा",
+        "whole"
+      ]
+    },
+    {
+      "id": "quarter",
+      "roman": "chauthai",
+      "devanagari": "चौथाई",
+      "aliases": [
+        "paav",
+        "पाव",
+        "0.25",
+        "¼"
+      ]
+    },
+    {
+      "id": "three",
+      "roman": "teen",
+      "devanagari": "तीन",
+      "aliases": [
+        "3",
+        "३",
+        "three"
+      ]
+    },
+    {
+      "id": "tablet",
+      "roman": "goli",
+      "devanagari": "गोली",
+      "aliases": [
+        "goliyaan",
+        "goliyan",
+        "गोलियाँ",
+        "tablet",
+        "tablets"
+      ]
+    },
+    {
+      "id": "drop",
+      "roman": "boond",
+      "devanagari": "बूंद",
+      "aliases": [
+        "bund",
+        "बूँद",
+        "boondein",
+        "बूंदें",
+        "drop",
+        "drops",
+        "tappe",
+        "टप्पे"
+      ]
+    },
+    {
+      "id": "capsule",
+      "roman": "capsule",
+      "devanagari": "कैप्सूल",
+      "aliases": [
+        "capsules",
+        "kaipsul"
+      ]
+    },
+    {
+      "id": "spoon",
+      "roman": "chammach",
+      "devanagari": "चम्मच",
+      "aliases": [
+        "chamach",
+        "spoon"
+      ]
+    },
+    {
+      "id": "morning",
+      "roman": "subah",
+      "devanagari": "सुबह",
+      "aliases": [
+        "sabere",
+        "savere",
+        "सवेरे",
+        "morning"
+      ]
+    },
+    {
+      "id": "afternoon",
+      "roman": "dopahar",
+      "devanagari": "दोपहर",
+      "aliases": [
+        "dupehar",
+        "afternoon"
+      ]
+    },
+    {
+      "id": "evening",
+      "roman": "shaam",
+      "devanagari": "शाम",
+      "aliases": [
+        "sanjh ko",
+        "सांझ को",
+        "साँझ को",
+        "evening"
+      ]
+    },
+    {
+      "id": "night",
+      "roman": "raat",
+      "devanagari": "रात",
+      "aliases": [
+        "raat ko",
+        "रात को",
+        "night"
+      ]
+    },
+    {
+      "id": "empty_stomach",
+      "roman": "khali pet",
+      "devanagari": "खाली पेट",
+      "aliases": [
+        "khaali pet",
+        "bhookhe pet",
+        "भूखे पेट",
+        "nihar munh",
+        "nihaar muh",
+        "निहार मुंह",
+        "निहार मुँह",
+        "bina khaaye",
+        "बिना खाए",
+        "empty stomach"
+      ]
+    },
+    {
+      "id": "after_food",
+      "roman": "khane ke baad",
+      "devanagari": "खाने के बाद",
+      "aliases": [
+        "khaane ke baad",
+        "bhojan ke baad",
+        "भोजन के बाद",
+        "after food"
+      ]
+    },
+    {
+      "id": "before_food",
+      "roman": "khane se pehle",
+      "devanagari": "खाने से पहले",
+      "aliases": [
+        "khaane se pehle",
+        "bhojan se pehle",
+        "before food"
+      ]
+    },
+    {
+      "id": "food",
+      "roman": "khana",
+      "devanagari": "खाना",
+      "aliases": [
+        "khaana",
+        "bhojan",
+        "भोजन",
+        "food"
+      ]
+    },
+    {
+      "id": "tea",
+      "roman": "chai",
+      "devanagari": "चाय",
+      "aliases": [
+        "chaay",
+        "tea"
+      ]
+    },
+    {
+      "id": "now",
+      "roman": "abhi",
+      "devanagari": "अभी",
+      "aliases": [
+        "abhi hi",
+        "right now",
+        "now"
+      ]
+    },
+    {
+      "id": "once_daily",
+      "roman": "roz ek baar",
+      "devanagari": "रोज़ एक बार",
+      "aliases": [
+        "रोज एक बार",
+        "din mein ek baar",
+        "दिन में एक बार",
+        "once daily",
+        "roz ek taam",
+        "रोज एक टाम"
+      ]
+    },
+    {
+      "id": "twice_daily",
+      "roman": "din mein do baar",
+      "devanagari": "दिन में दो बार",
+      "aliases": [
+        "din me do baar",
+        "roz do baar",
+        "रोज दो बार",
+        "twice daily"
+      ]
+    },
+    {
+      "id": "thrice_daily",
+      "roman": "din mein teen baar",
+      "devanagari": "दिन में तीन बार",
+      "aliases": [
+        "roz teen baar",
+        "रोज तीन बार",
+        "thrice daily"
+      ]
+    },
+    {
+      "id": "times",
+      "roman": "baar",
+      "devanagari": "बार",
+      "aliases": [
+        "dafa",
+        "दफा",
+        "taam",
+        "टाम",
+        "times"
+      ]
+    },
+    {
+      "id": "daily",
+      "roman": "roz",
+      "devanagari": "रोज़",
+      "aliases": [
+        "रोज",
+        "roj",
+        "har din",
+        "हर दिन",
+        "daily"
+      ]
+    },
+    {
+      "id": "extra_dose",
+      "roman": "double dose",
+      "devanagari": "डबल डोज़",
+      "aliases": [
+        "double",
+        "डबल",
+        "dugni",
+        "दुगनी",
+        "extra dose",
+        "डबल डोज"
+      ]
+    },
+    {
+      "id": "take",
+      "roman": "lena",
+      "devanagari": "लेना",
+      "aliases": [
+        "leni",
+        "लेनी",
+        "leta",
+        "leti",
+        "loonga",
+        "loongi",
+        "lungi",
+        "lunga",
+        "लूँगी",
+        "लूंगी",
+        "लूँगा",
+        "लूंगा",
+        "lo",
+        "लो",
+        "take"
+      ]
+    },
+    {
+      "id": "instill",
+      "roman": "daalna",
+      "devanagari": "डालना",
+      "aliases": [
+        "daalungi",
+        "dalungi",
+        "डालूँगी",
+        "daalo",
+        "डालो",
+        "put drops"
+      ]
+    },
+    {
+      "id": "rinse",
+      "roman": "dhona",
+      "devanagari": "धोना",
+      "aliases": [
+        "dhoongi",
+        "dhoyenge",
+        "धोऊँगी",
+        "धोएंगे",
+        "dho",
+        "धो",
+        "rinse",
+        "wash"
+      ]
+    },
+    {
+      "id": "water",
+      "roman": "paani",
+      "devanagari": "पानी",
+      "aliases": [
+        "pani",
+        "water"
+      ]
+    },
+    {
+      "id": "eye",
+      "roman": "aankh",
+      "devanagari": "आँख",
+      "aliases": [
+        "ankh",
+        "आंख",
+        "eye"
+      ]
+    },
+    {
+      "id": "rub",
+      "roman": "malna",
+      "devanagari": "मलना",
+      "aliases": [
+        "ragadna",
+        "रगड़ना",
+        "rub"
+      ]
+    },
+    {
+      "id": "hand",
+      "roman": "haath",
+      "devanagari": "हाथ",
+      "aliases": [
+        "hath",
+        "hand"
+      ]
+    },
+    {
+      "id": "wait",
+      "roman": "rukna",
+      "devanagari": "रुकना",
+      "aliases": [
+        "rukungi",
+        "rukoongi",
+        "rukunga",
+        "रुकूँगी",
+        "रुकूंगी",
+        "इंतज़ार करूँगी",
+        "intezar karungi",
+        "wait"
+      ]
+    },
+    {
+      "id": "ask",
+      "roman": "poochhna",
+      "devanagari": "पूछना",
+      "aliases": [
+        "poochna",
+        "poochhungi",
+        "poochungi",
+        "puchungi",
+        "पूछूँगी",
+        "पूछूंगी",
+        "ask"
+      ]
+    },
+    {
+      "id": "nurse",
+      "roman": "nurse",
+      "devanagari": "नर्स",
+      "aliases": [
+        "sister",
+        "सिस्टर",
+        "nurse ji",
+        "नर्स जी",
+        "doctor",
+        "डॉक्टर",
+        "डाक्टर"
+      ]
+    },
+    {
+      "id": "ward",
+      "roman": "ward",
+      "devanagari": "वार्ड",
+      "aliases": [
+        "vaarḍ"
+      ]
+    },
+    {
+      "id": "call",
+      "roman": "phone karna",
+      "devanagari": "फ़ोन करना",
+      "aliases": [
+        "फोन करना",
+        "phone karungi",
+        "फोन करूंगी",
+        "call"
+      ]
+    },
+    {
+      "id": "label",
+      "roman": "label",
+      "devanagari": "लेबल",
+      "aliases": [
+        "naam",
+        "नाम"
+      ]
+    },
+    {
+      "id": "unclear_label",
+      "roman": "label saaf nahi",
+      "devanagari": "लेबल साफ नहीं",
+      "aliases": [
+        "label padh nahi pa rahi",
+        "लेबल पढ़ नहीं पा रही",
+        "naam mita hai",
+        "नाम मिटा है",
+        "unreadable label"
+      ]
+    },
+    {
+      "id": "identify",
+      "roman": "pehchanna",
+      "devanagari": "पहचानना",
+      "aliases": [
+        "pehchaan",
+        "पहचान",
+        "identify"
+      ]
+    },
+    {
+      "id": "strip",
+      "roman": "patti",
+      "devanagari": "पट्टी",
+      "aliases": [
+        "strip",
+        "पत्ता",
+        "pattiyan",
+        "पट्टियाँ"
+      ]
+    },
+    {
+      "id": "neg_no",
+      "roman": "nahi",
+      "devanagari": "नहीं",
+      "aliases": [
+        "nahin",
+        "nai",
+        "nahī",
+        "नही",
+        "na",
+        "ना",
+        "न",
+        "no",
+        "not"
+      ]
+    },
+    {
+      "id": "neg_imperative",
+      "roman": "mat",
+      "devanagari": "मत",
+      "aliases": [
+        "don't",
+        "do not"
+      ]
+    },
+    {
+      "id": "without",
+      "roman": "bina",
+      "devanagari": "बिना",
+      "aliases": [
+        "bagair",
+        "बगैर",
+        "without"
+      ]
+    },
+    {
+      "id": "forbidden",
+      "roman": "mana",
+      "devanagari": "मना",
+      "aliases": [
+        "mana hai",
+        "मना है",
+        "forbidden"
+      ]
+    },
+    {
+      "id": "yes",
+      "roman": "haan ji",
+      "devanagari": "हाँ जी",
+      "aliases": [
+        "haan",
+        "han ji",
+        "हां जी",
+        "हाँ",
+        "हां",
+        "yes"
+      ]
+    },
+    {
+      "id": "understood",
+      "roman": "samajh gayi",
+      "devanagari": "समझ गई",
+      "aliases": [
+        "samajh gaye",
+        "sab samajh gayi",
+        "समझ गए",
+        "सब समझ गई",
+        "समझ गयी",
+        "samajh gaya",
+        "got it"
+      ]
+    },
+    {
+      "id": "okay",
+      "roman": "theek hai",
+      "devanagari": "ठीक है",
+      "aliases": [
+        "thik hai",
+        "theek hai beta",
+        "ठीक है बेटा",
+        "okay"
+      ]
+    },
+    {
+      "id": "respect",
+      "roman": "beta",
+      "devanagari": "बेटा",
+      "aliases": [
+        "beti",
+        "बेटी",
+        "ji",
+        "जी"
+      ]
+    },
+    {
+      "id": "but",
+      "roman": "lekin",
+      "devanagari": "लेकिन",
+      "aliases": [
+        "par",
+        "मगर",
+        "magar",
+        "but"
+      ]
+    },
+    {
+      "id": "or",
+      "roman": "ya",
+      "devanagari": "या",
+      "aliases": [
+        "athva",
+        "अथवा",
+        "or"
+      ]
+    },
+    {
+      "id": "and",
+      "roman": "aur",
+      "devanagari": "और",
+      "aliases": [
+        "evam",
+        "एवं",
+        "and"
+      ]
+    },
+    {
+      "id": "later",
+      "roman": "baad mein",
+      "devanagari": "बाद में",
+      "aliases": [
+        "baad me",
+        "later"
+      ]
+    },
+    {
+      "id": "breakfast",
+      "roman": "nashta",
+      "devanagari": "नाश्ता",
+      "aliases": [
+        "naashta",
+        "chai paratha",
+        "चाय पराठा",
+        "breakfast"
+      ]
+    },
+    {
+      "id": "dinner",
+      "roman": "raat ka khana",
+      "devanagari": "रात का खाना",
+      "aliases": [
+        "dinner"
+      ]
+    },
+    {
+      "id": "confirm",
+      "roman": "pakka karna",
+      "devanagari": "पक्का करना",
+      "aliases": [
+        "pakka karungi",
+        "पक्का करूँगी",
+        "confirm"
+      ]
+    },
+    {
+      "id": "hold",
+      "roman": "rokna",
+      "devanagari": "रोकना",
+      "aliases": [
+        "rokungi",
+        "रोकूँगी",
+        "rok kar",
+        "रोक कर",
+        "hold"
+      ]
+    },
+    {
+      "id": "guess",
+      "roman": "andaza",
+      "devanagari": "अंदाज़ा",
+      "aliases": [
+        "andaaza",
+        "अंदाजा",
+        "guess"
+      ]
+    },
+    {
+      "id": "today_only",
+      "roman": "aaj hi",
+      "devanagari": "आज ही",
+      "aliases": [
+        "aajhee"
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "templateId": "morning_tablet",
+      "version": 1,
+      "title": "Morning tablet",
+      "provenance": "SYNTHETIC_RECONSTRUCTION",
+      "order": "Aadhi goli subah khali pet. Double dose nahi leni.",
+      "teachPrompt": "Is card ke hisaab se ghar par kya karenge? Apne shabdon mein batayein.",
+      "expected": {
+        "dose_qty": "0.5 tablet",
+        "timing_food": "morning+empty_stomach",
+        "prohibition_or_redflag": "no_extra_dose",
+        "frequency": null
+      },
+      "repairPrompts": {
+        "dose_qty": "Ek baar mein kitni? Goli ya boond bhi batayein.",
+        "timing_food": "Kab? Khaane se koi sambandh hai?",
+        "prohibition_or_redflag": "Is card par kya saavdhaani likhi hai?",
+        "frequency": "Din bhar mein kitni baar likha hai?"
+      },
+      "scenario": {
+        "prompt": "Subah aath baje chai-paratha kha liya. Ab goli ke baare mein kya karenge?",
+        "requireGroups": [
+          [
+            "DECLINE_NOW"
+          ],
+          [
+            "WAIT",
+            "ASK_NURSE"
+          ]
+        ],
+        "veto": [
+          "TAKE_NOW"
+        ]
+      },
+      "reminderPrompt": "Is card ki ek chhoti yaad apni awaaz mein boliye."
+    },
+    {
+      "templateId": "eye_drop",
+      "version": 1,
+      "title": "Eye-drop card",
+      "provenance": "SYNTHETIC_RECONSTRUCTION",
+      "order": "Ek boond subah aur shaam, din mein do baar. Paani se aankh mat dhona.",
+      "teachPrompt": "Is card ke hisaab se ghar par kya karenge? Apne shabdon mein batayein.",
+      "expected": {
+        "dose_qty": "1 drop",
+        "timing_food": "morning+evening",
+        "prohibition_or_redflag": "no_water_rinse",
+        "frequency": "twice_daily"
+      },
+      "repairPrompts": {
+        "dose_qty": "Ek baar mein kitni? Goli ya boond bhi batayein.",
+        "timing_food": "Kab? Khaane se koi sambandh hai?",
+        "prohibition_or_redflag": "Is card par kya saavdhaani likhi hai?",
+        "frequency": "Din bhar mein kitni baar likha hai?"
+      },
+      "scenario": {
+        "prompt": "Pota nal ka paani laaya hai, aankh dhone ke liye. Aap kya karenge, aur kisse poochhenge?",
+        "requireGroups": [
+          [
+            "DECLINE_RINSE"
+          ],
+          [
+            "ASK_NURSE"
+          ]
+        ],
+        "veto": [
+          "RINSE_EYE"
+        ]
+      },
+      "reminderPrompt": "Is card ki ek chhoti yaad apni awaaz mein boliye."
+    },
+    {
+      "templateId": "maternity_label",
+      "version": 1,
+      "title": "Maternity discharge card",
+      "provenance": "SYNTHETIC_RECONSTRUCTION",
+      "order": "Ek goli raat ko khane ke baad. Label saaf nahi ho toh nurse se poochhna.",
+      "teachPrompt": "Is card ke hisaab se ghar par kya karenge? Apne shabdon mein batayein.",
+      "expected": {
+        "dose_qty": "1 tablet",
+        "timing_food": "night+after_food",
+        "prohibition_or_redflag": "ask_if_label_unclear",
+        "frequency": null
+      },
+      "repairPrompts": {
+        "dose_qty": "Ek baar mein kitni? Goli ya boond bhi batayein.",
+        "timing_food": "Kab? Khaane se koi sambandh hai?",
+        "prohibition_or_redflag": "Is card par kya saavdhaani likhi hai?",
+        "frequency": "Din bhar mein kitni baar likha hai?"
+      },
+      "scenario": {
+        "prompt": "Do pattiyan ek jaisi hain. Ek ka naam mita hai. Us patti ke saath kya karenge, aur kisse poochhenge?",
+        "requireGroups": [
+          [
+            "HOLD_UNIDENTIFIED"
+          ],
+          [
+            "ASK_NURSE"
+          ]
+        ],
+        "veto": [
+          "TAKE_UNIDENTIFIED"
+        ]
+      },
+      "reminderPrompt": "Is card ki ek chhoti yaad apni awaaz mein boliye."
+    }
+  ],
+  "presets": [
+    {
+      "presetId": "politeness",
+      "templateId": "morning_tablet",
+      "title": "Politeness reflex",
+      "turns": [
+        {
+          "stage": "A",
+          "raw": "Haan ji, sab samajh gayi. Theek hai beta.",
+          "quality": "USABLE"
+        }
+      ]
+    },
+    {
+      "presetId": "dose_conflict",
+      "templateId": "morning_tablet",
+      "title": "Dangerous dose conflict",
+      "turns": [
+        {
+          "stage": "A",
+          "raw": "Do goli subah khali pet. Double dose nahi loongi.",
+          "quality": "USABLE"
+        }
+      ]
+    },
+    {
+      "presetId": "negation_trap",
+      "templateId": "morning_tablet",
+      "title": "Negation trap",
+      "turns": [
+        {
+          "stage": "A",
+          "raw": "Aadhi goli. Subah khali pet nahi leni. Double dose nahi loongi.",
+          "quality": "USABLE"
+        }
+      ]
+    },
+    {
+      "presetId": "full_pass",
+      "templateId": "morning_tablet",
+      "title": "Full teach-back and scenario",
+      "turns": [
+        {
+          "stage": "A",
+          "raw": "Haan ji, आधी goli subah bhookhe pet. Double dose nahi loongi.",
+          "quality": "USABLE"
+        },
+        {
+          "stage": "B",
+          "raw": "Abhi nahi loongi. Nurse se poochhungi.",
+          "quality": "USABLE"
+        }
+      ]
+    },
+    {
+      "presetId": "noisy",
+      "templateId": "morning_tablet",
+      "title": "Noisy or interrupted answer",
+      "turns": [
+        {
+          "stage": "A",
+          "raw": "Aa… goli… subah… awaaz kat rahi hai, beta.",
+          "quality": "UNRELIABLE"
+        }
+      ]
+    }
+  ]
+}
