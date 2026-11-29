@@ -134,16 +134,41 @@ function isValidTimestamp(ts: unknown): ts is string {
   return typeof ts === "string" && ISO_UTC_RE.test(ts) && !Number.isNaN(Date.parse(ts))
 }
 
+function isValidLocalCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !LOCAL_DATE_RE.test(value)) return false
+  const [y, m, d] = value.split("-").map(Number)
+  const parsed = new Date(Date.UTC(y, m - 1, d))
+  return (
+    parsed.getUTCFullYear() === y &&
+    parsed.getUTCMonth() === m - 1 &&
+    parsed.getUTCDate() === d
+  )
+}
+
+function hasUnsafePrototypeKeys(obj: object): boolean {
+  return (
+    Object.hasOwn(obj, "__proto__") ||
+    Object.hasOwn(obj, "constructor") ||
+    Object.hasOwn(obj, "prototype")
+  )
+}
+
 /** Validate receipt shape, version, enums, duplicated envelope fields, and semantic invariants. */
 export function validateSessionRecord(
   record: unknown
 ): { ok: true } | { ok: false; status: "UNSUPPORTED" | "FAILED"; reason: string } {
-  if (!record || typeof record !== "object") {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
     return { ok: false, status: "FAILED", reason: "Record is not an object" }
   }
+  if (hasUnsafePrototypeKeys(record)) {
+    return { ok: false, status: "FAILED", reason: "Record contains disallowed prototype key" }
+  }
   const r = record as Partial<SessionRecord>
-  if (!r.payload || typeof r.payload !== "object") {
+  if (!r.payload || typeof r.payload !== "object" || Array.isArray(r.payload)) {
     return { ok: false, status: "FAILED", reason: "Missing receipt payload" }
+  }
+  if (hasUnsafePrototypeKeys(r.payload)) {
+    return { ok: false, status: "FAILED", reason: "Payload contains disallowed prototype key" }
   }
   const p = r.payload as Partial<ReceiptPayload>
 
@@ -156,7 +181,13 @@ export function validateSessionRecord(
   if (!isValidTimestamp(r.createdAt) || r.createdAt !== p.createdAt) {
     return { ok: false, status: "FAILED", reason: "Envelope createdAt mismatch" }
   }
-  if (!p.template || !VALID_TEMPLATES.has(p.template.templateId) || p.template.version !== 1) {
+  if (
+    !p.template ||
+    typeof p.template !== "object" ||
+    Array.isArray(p.template) ||
+    !VALID_TEMPLATES.has(p.template.templateId) ||
+    p.template.version !== 1
+  ) {
     return { ok: false, status: "FAILED", reason: "Invalid template reference" }
   }
   if (r.templateId !== p.template.templateId) {
@@ -211,6 +242,9 @@ export function validateSessionRecord(
     if (!p.cardSnapshot || typeof p.cardSnapshot !== "object" || Array.isArray(p.cardSnapshot)) {
       return { ok: false, status: "FAILED", reason: "Invalid cardSnapshot" }
     }
+    if (hasUnsafePrototypeKeys(p.cardSnapshot)) {
+      return { ok: false, status: "FAILED", reason: "Invalid cardSnapshot prototype key" }
+    }
     const snap = p.cardSnapshot as Record<string, unknown>
     for (const key of ["titleHi", "titleEn", "medicationChange"] as const) {
       if (snap[key] !== undefined && typeof snap[key] !== "string") {
@@ -221,6 +255,9 @@ export function validateSessionRecord(
   if (p.caseContext !== undefined) {
     if (!p.caseContext || typeof p.caseContext !== "object" || Array.isArray(p.caseContext)) {
       return { ok: false, status: "FAILED", reason: "Invalid caseContext" }
+    }
+    if (hasUnsafePrototypeKeys(p.caseContext)) {
+      return { ok: false, status: "FAILED", reason: "Invalid caseContext prototype key" }
     }
     const cc = p.caseContext as Record<string, unknown>
     for (const key of Object.keys(cc)) {
@@ -252,20 +289,41 @@ export function validateSessionRecord(
     }
     for (const dateKey of ["admissionDate", "dischargeDate"] as const) {
       const dv = cc[dateKey]
-      if (dv !== undefined && (typeof dv !== "string" || !LOCAL_DATE_RE.test(dv))) {
+      if (dv !== undefined && !isValidLocalCalendarDate(dv)) {
         return { ok: false, status: "FAILED", reason: `Invalid caseContext.${dateKey}` }
       }
     }
+    if (
+      typeof cc.admissionDate === "string" &&
+      typeof cc.dischargeDate === "string" &&
+      cc.dischargeDate < cc.admissionDate
+    ) {
+      return { ok: false, status: "FAILED", reason: "Invalid caseContext date order" }
+    }
   }
 
-  // Validate contiguous 1-based turn sequence and raw string round-tripping
+  // Validate contiguous 1-based turn sequence, repair entries, and raw string round-tripping
+  for (let i = 0; i < p.repairs.length; i++) {
+    const rep = p.repairs[i]
+    if (!rep || typeof rep !== "object" || Array.isArray(rep)) {
+      return { ok: false, status: "FAILED", reason: `Invalid repair entry at index ${i}` }
+    }
+  }
   for (let i = 0; i < p.turns.length; i++) {
     const t = p.turns[i]
     if (
+      !t ||
+      typeof t !== "object" ||
+      Array.isArray(t) ||
       t.seq !== i + 1 ||
-      typeof t.input?.raw !== "string" ||
+      !t.input ||
+      typeof t.input !== "object" ||
+      typeof t.input.raw !== "string" ||
       !isValidTimestamp(t.at) ||
-      t.input.templateId !== p.template.templateId
+      t.input.templateId !== p.template.templateId ||
+      !t.result ||
+      typeof t.result !== "object" ||
+      Array.isArray(t.result)
     ) {
       return { ok: false, status: "FAILED", reason: `Invalid turn sequence at index ${i}` }
     }
@@ -308,6 +366,9 @@ export function validateSessionRecord(
         !p.clipConsent ||
         !p.review.checkedClip ||
         !p.clip ||
+        typeof p.clip !== "object" ||
+        Array.isArray(p.clip) ||
+        typeof p.clip.sha256 !== "string" ||
         !HEX64_RE.test(p.clip.sha256) ||
         p.clip.durationMs !== 5000 ||
         p.clip.mime !== "audio/wav" ||

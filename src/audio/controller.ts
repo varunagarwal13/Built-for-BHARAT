@@ -150,28 +150,38 @@ export class AudioController {
       return { spoken: false, completedSafely: true }
     }
 
-    // Await voice-list hydration (Windows Chrome returns [] on first synchronous call)
-    const voices = await waitForVoices(350)
-
-    // Try tiered Hindi voice selection; fall back to legacy local-only selector
-    const { voice: bestVoice, tier } = selectBestHindiVoice(voices)
-    const voice = bestVoice ?? selectLocalVoice(voices, locale)
-    if (!voice) {
-      return { spoken: false, completedSafely: true }
-    }
-    const prosody = TIER_PROSODY[tier]
-
     const gen = ++this.generation
     this.owner = "OUTPUT"
     const abortCtrl = new AbortController()
     this.activeOutputAbort = abortCtrl
     const watchdogMs = options.watchdogMs ?? computeTtsWatchdogMs(text)
-
-    // Split into sentence chunks for natural breath pauses (160 ms inter-sentence gap)
-    const chunks = splitHindiSentences(text)
     const INTER_SENTENCE_GAP_MS = 160
 
     try {
+      // Reserve OUTPUT ownership BEFORE awaiting voices so teardown/cancel/ASR during hydration aborts cleanly.
+      const voices = await Promise.race([
+        waitForVoices(350),
+        new Promise<SpeechSynthesisVoice[]>(resolve => {
+          if (abortCtrl.signal.aborted) {
+            resolve([])
+            return
+          }
+          abortCtrl.signal.addEventListener("abort", () => resolve([]), { once: true })
+        }),
+      ])
+      if (abortCtrl.signal.aborted || gen !== this.generation) {
+        return { spoken: false, completedSafely: false }
+      }
+
+      // Try tiered Hindi voice selection; fall back to legacy local-only selector
+      const { voice: bestVoice, tier } = selectBestHindiVoice(voices)
+      const voice = bestVoice ?? selectLocalVoice(voices, locale)
+      if (!voice) {
+        return { spoken: false, completedSafely: true }
+      }
+      const prosody = TIER_PROSODY[tier]
+      const chunks = splitHindiSentences(text)
+
       try {
         synth.cancel()
       } catch {
@@ -299,11 +309,22 @@ export class AudioController {
     }
   }
 
-  private async ensureQuietOutputGap(): Promise<void> {
+  private async ensureQuietOutputGap(signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return
     const elapsed = performance.now() - this.lastOutputFinishedAt
     const waitMs = Math.max(0, OUTPUT_DRAIN_GAP_MS - elapsed)
     if (waitMs > 0) {
-      await new Promise<void>(r => setTimeout(r, Math.ceil(waitMs)))
+      await new Promise<void>(r => {
+        const timer = setTimeout(r, Math.ceil(waitMs))
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer)
+            r()
+          },
+          { once: true }
+        )
+      })
     }
   }
 
@@ -323,24 +344,30 @@ export class AudioController {
       throw new Error("Speech recognition is not supported in this browser")
     }
 
+    this.stopPreview()
     const gen = ++this.generation
     this.owner = "ASR"
+    const abortCtrl = new AbortController()
+    this.activeOutputAbort = abortCtrl
 
     try {
       if (!params.appendToExisting) {
         this.accumulator.reset()
       }
-      await this.ensureQuietOutputGap()
-      if (gen !== this.generation) {
+      await this.ensureQuietOutputGap(abortCtrl.signal)
+      if (abortCtrl.signal.aborted || gen !== this.generation) {
         throw new Error("Recognition start cancelled")
       }
 
       // Play MIC_LIVE cue before opening ASR
-      await playEarcon("MIC_LIVE")
+      await playEarcon("MIC_LIVE", { signal: abortCtrl.signal })
       this.lastOutputFinishedAt = performance.now()
-      await this.ensureQuietOutputGap()
-      if (gen !== this.generation) {
+      await this.ensureQuietOutputGap(abortCtrl.signal)
+      if (abortCtrl.signal.aborted || gen !== this.generation) {
         throw new Error("Recognition start cancelled")
+      }
+      if (this.activeOutputAbort === abortCtrl) {
+        this.activeOutputAbort = null
       }
 
       const recognition = new Ctor()
@@ -458,6 +485,9 @@ export class AudioController {
       recognition.start()
       return gen
     } catch (err) {
+      if (this.activeOutputAbort === abortCtrl) {
+        this.activeOutputAbort = null
+      }
       this.clearAsrTimers()
       this.activeAsrForceFinish = null
       this.activeRecognition = null

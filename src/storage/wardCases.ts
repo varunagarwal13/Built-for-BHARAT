@@ -45,7 +45,8 @@ const VALID_FOLLOW_UP_STATUSES = new Set<WardCaseFollowUpStatus>([
   "CLEARED",
 ])
 
-function stripControlChars(raw: string): string {
+function stripControlChars(raw: unknown): string {
+  if (typeof raw !== "string") return ""
   let out = ""
   for (let i = 0; i < raw.length; i++) {
     const code = raw.charCodeAt(i)
@@ -54,6 +55,17 @@ function stripControlChars(raw: string): string {
     }
   }
   return out
+}
+
+function isValidLocalCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !LOCAL_DATE_RE.test(value)) return false
+  const [y, m, d] = value.split("-").map(Number)
+  const parsed = new Date(Date.UTC(y, m - 1, d))
+  return (
+    parsed.getUTCFullYear() === y &&
+    parsed.getUTCMonth() === m - 1 &&
+    parsed.getUTCDate() === d
+  )
 }
 
 function shiftLocalIsoDate(now: Date, deltaDays: number): string {
@@ -115,28 +127,31 @@ export function buildInitialWardCaseSeeds(now = new Date()): WardCaseRecord[] {
 export function validateWardCaseInput(
   input: UpsertWardCaseInput
 ): { ok: true; record: WardCaseRecord } | { ok: false; error: string } {
-  const bedCaseLabel = stripControlChars(input.bedCaseLabel ?? "").trim()
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, error: "Invalid ward case input." }
+  }
+  const bedCaseLabel = stripControlChars(input.bedCaseLabel).trim()
   if (bedCaseLabel.length < 2 || bedCaseLabel.length > 40) {
     return { ok: false, error: "Bed / case label must be 2–40 characters." }
   }
 
-  const treatingDoctorDemo = stripControlChars(input.treatingDoctorDemo ?? "").trim()
+  const treatingDoctorDemo = stripControlChars(input.treatingDoctorDemo).trim()
   if (treatingDoctorDemo.length < 2 || treatingDoctorDemo.length > 40) {
     return { ok: false, error: "Treating doctor (Demo) must be 2–40 characters." }
   }
 
-  const procedureNote = stripControlChars(input.procedureNote ?? "").trim()
+  const procedureNote = stripControlChars(input.procedureNote).trim()
   if (procedureNote.length > 60) {
     return { ok: false, error: "Procedure note must be at most 60 characters." }
   }
 
-  const admissionDate = (input.admissionDate ?? "").trim()
-  const dischargeDate = (input.dischargeDate ?? "").trim()
-  if (!LOCAL_DATE_RE.test(admissionDate)) {
-    return { ok: false, error: "Admission date must use YYYY-MM-DD format." }
+  const admissionDate = typeof input.admissionDate === "string" ? input.admissionDate.trim() : ""
+  const dischargeDate = typeof input.dischargeDate === "string" ? input.dischargeDate.trim() : ""
+  if (!isValidLocalCalendarDate(admissionDate)) {
+    return { ok: false, error: "Admission date must be a valid YYYY-MM-DD calendar date." }
   }
-  if (!LOCAL_DATE_RE.test(dischargeDate)) {
-    return { ok: false, error: "Discharge date must use YYYY-MM-DD format." }
+  if (!isValidLocalCalendarDate(dischargeDate)) {
+    return { ok: false, error: "Discharge date must be a valid YYYY-MM-DD calendar date." }
   }
   if (dischargeDate < admissionDate) {
     return { ok: false, error: "Discharge date cannot be before admission date." }
@@ -151,11 +166,11 @@ export function validateWardCaseInput(
     return { ok: false, error: "Invalid follow-up status." }
   }
 
-  const cleanCaseId = stripControlChars(input.caseId ?? "").trim()
+  const cleanCaseId = stripControlChars(input.caseId).trim()
   const caseId = cleanCaseId.length > 0 ? cleanCaseId.slice(0, 64) : generateCaseId()
-  const cleanLastReceiptId = stripControlChars(input.lastReceiptId ?? "").trim()
-  const cleanCustomCardId = stripControlChars(input.assignedCustomCardId ?? "").trim().slice(0, 64)
-  const cleanAssignedCardTitle = stripControlChars(input.assignedCardTitle ?? "").trim().slice(0, 60)
+  const cleanLastReceiptId = stripControlChars(input.lastReceiptId).trim()
+  const cleanCustomCardId = stripControlChars(input.assignedCustomCardId).trim().slice(0, 64)
+  const cleanAssignedCardTitle = stripControlChars(input.assignedCardTitle).trim().slice(0, 60)
 
   const record: WardCaseRecord = {
     caseId,
@@ -188,10 +203,8 @@ function isValidStoredWardCase(item: unknown): item is WardCaseRecord {
     c.treatingDoctorDemo.length <= 40 &&
     typeof c.procedureNote === "string" &&
     c.procedureNote.length <= 60 &&
-    typeof c.admissionDate === "string" &&
-    LOCAL_DATE_RE.test(c.admissionDate) &&
-    typeof c.dischargeDate === "string" &&
-    LOCAL_DATE_RE.test(c.dischargeDate) &&
+    isValidLocalCalendarDate(c.admissionDate) &&
+    isValidLocalCalendarDate(c.dischargeDate) &&
     c.dischargeDate >= c.admissionDate &&
     typeof c.assignedTemplateId === "string" &&
     VALID_TEMPLATE_IDS.has(c.assignedTemplateId as TemplateId) &&

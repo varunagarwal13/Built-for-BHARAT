@@ -153,28 +153,60 @@ export function App() {
     }
   }, [state.frame, probeStorage])
 
+  const settleInterruptedAudioState = useCallback(() => {
+    const cur = stateRef.current
+    if (sampleAbortRef.current) {
+      sampleAbortRef.current.aborted = true
+      sampleAbortRef.current.resolve?.()
+      sampleAbortRef.current = null
+      setIsSubmittingSampleAudio(false)
+    }
+    if (cur.activePromptPlayback && cur.promptToken !== null) {
+      dispatch({ type: "END_PROMPT_PLAYBACK", token: cur.promptToken })
+    }
+    if ((cur.voiceState === "a_listening" || cur.voiceState === "b_listening") && cur.activeInputToken !== null) {
+      const finals = liveTranscriptRef.current.finals
+      const preserved = [finals, liveTranscriptRef.current.interim].filter(Boolean).join(" ").trim()
+      setLiveInterim("")
+      setLiveFinals("")
+      dispatch({
+        type: "ASR_SEGMENT_ENDED",
+        token: cur.activeInputToken,
+        finalsText: finals,
+        preservedText: preserved,
+      })
+    }
+    if (cur.voiceState === "mic_release" && cur.activeReleaseToken !== null) {
+      dispatch({
+        type: "MIC_RELEASE_FAILED",
+        token: cur.activeReleaseToken,
+        error: "Microphone check paused — tap Retry release check.",
+      })
+    }
+    if (
+      cur.voiceState === "clip_recording" ||
+      cur.voiceState === "clip_encoding" ||
+      (cur.voiceState === "clip_ready" && cur.activeRecorderToken !== null)
+    ) {
+      dispatch({
+        type: "RECORDER_CANCELLED_OR_FAILED",
+        token: cur.activeRecorderToken ?? cur.opToken,
+        error: "Recording stopped when tab lost focus.",
+      })
+    }
+    setIsPlayingClip(false)
+  }, [])
+
   // Lifecycle cleanup for unmount, visibilitychange, and pagehide
   useEffect(() => {
     const unbind = audio.attachLifecycleGuards(() => {
-      const cur = stateRef.current
-      if (
-        cur.voiceState === "clip_recording" ||
-        cur.voiceState === "clip_encoding" ||
-        (cur.voiceState === "clip_ready" && cur.activeRecorderToken !== null)
-      ) {
-        dispatch({
-          type: "RECORDER_CANCELLED_OR_FAILED",
-          token: cur.activeRecorderToken ?? cur.opToken,
-          error: "Recording stopped when tab lost focus.",
-        })
-      }
-      setIsPlayingClip(false)
+      settleInterruptedAudioState()
     })
     return () => {
       unbind()
       audio.teardown()
     }
-  }, [audio])
+  }, [audio, settleInterruptedAudioState])
 
   const applyReceiptResult = useCallback(
     (res: Awaited<ReturnType<typeof loadAndVerifyReceipt>>, replaceUrlOnMissing: boolean) => {
@@ -285,7 +317,7 @@ export function App() {
       if (cur.frame === "F3" || cur.frame === "F4" || cur.frame === "F5" || cur.frame === "F6") {
         // Restore current path and ask via discard dialog while safely pausing any capture
         audio.teardown()
-        setIsPlayingClip(false)
+        settleInterruptedAudioState()
         window.history.pushState({ frame: cur.frame }, "", frameToPath(cur))
         setExitPrompt({
           open: true,
@@ -316,7 +348,7 @@ export function App() {
     }
     window.addEventListener("popstate", handlePopState)
     return () => window.removeEventListener("popstate", handlePopState)
-  }, [applyReceiptResult, audio])
+  }, [applyReceiptResult, audio, settleInterruptedAudioState])
 
   const openSavedReceiptById = useCallback(
     async (sessionId: string) => {
@@ -330,10 +362,20 @@ export function App() {
 
   const handleSpeakPrompt = useCallback(
     async (text: string) => {
+      const cur = stateRef.current
+      if (cur.voiceState === "a_listening" || cur.voiceState === "b_listening") return
+      if (audio.getOwner() === "OUTPUT") {
+        audio.cancelOutput()
+        if (cur.promptToken !== null) {
+          dispatch({ type: "END_PROMPT_PLAYBACK", token: cur.promptToken })
+        }
+      }
       const token = nextToken()
       dispatch({ type: "START_PROMPT_PLAYBACK", token })
       try {
         await audio.speakLocalPrompt(text, stateRef.current.locale)
+      } catch {
+        // Output superseded or hardware busy; state is reset cleanly in finally.
       } finally {
         dispatch({ type: "END_PROMPT_PLAYBACK", token })
       }
@@ -352,8 +394,14 @@ export function App() {
     async (append: boolean) => {
       const cur = stateRef.current
       if (!cur.template) return
-      const stage: Stage = cur.frame === "F5" ? "B" : "A"
+      if (cur.promptToken !== null || audio.getOwner() === "OUTPUT") {
+        audio.cancelOutput()
+        if (cur.promptToken !== null) {
+          dispatch({ type: "END_PROMPT_PLAYBACK", token: cur.promptToken })
+        }
+      }
       const token = nextToken()
+      const stage: Stage = cur.frame === "F5" ? "B" : "A"
       setLiveInterim("")
       if (!append) setLiveFinals("")
       dispatch({ type: "START_LISTENING", token })
@@ -387,6 +435,7 @@ export function App() {
           },
         })
       } catch (err) {
+        if (stateRef.current.activeInputToken !== token) return
         const preservedFallback = [liveTranscriptRef.current.finals, liveTranscriptRef.current.interim]
           .filter(Boolean)
           .join(" ")
@@ -555,6 +604,9 @@ export function App() {
 
   const handlePrepareReminder = useCallback(() => {
     audio.cancelOutput()
+    if (stateRef.current.promptToken !== null) {
+      dispatch({ type: "END_PROMPT_PLAYBACK", token: stateRef.current.promptToken })
+    }
     const token = nextToken()
     dispatch({ type: "ENTER_MIC_RELEASE", token })
     void runMicRelease(token)

@@ -335,6 +335,8 @@ const NUKTA_CONSONANT_MAP: Record<string, string> = {
   "\u095f": "\u092f", // य़ -> य
 }
 
+const BIDI_OVERRIDE_RE = /[\u202a-\u202e\u2066-\u2069]/
+
 /**
  * Layer 1 character-level Indic orthography folding:
  * NFC, zero-width stripping, nukta removal/mapping, Devanagari digit folding,
@@ -980,9 +982,10 @@ function buildClauses(
     idx += 1
   }
 
-  // Analyze sentence/clause boundaries for quotes, questions, hedges, third-party, unknown modifiers
+  // Analyze sentence/clause boundaries for quotes, questions, hedges, third-party, bidi overrides, unknown modifiers
   const sentenceHasQuestion = new Map<number, boolean>()
   const sentenceHasQuote = new Map<number, boolean>()
+  const sentenceHasBidi = new Map<number, boolean>()
   for (let i = 0; i < tokens.length; i++) {
     // Find which sentence token i belongs to
     const cl = clauses.find(c => i >= c.tokStart && i <= c.tokEnd)
@@ -992,6 +995,9 @@ function buildClauses(
     }
     if (hasQuoteMark(separators[i]) || REPORTING_VERBS.has(tokens[i].norm)) {
       sentenceHasQuote.set(sIdx, true)
+    }
+    if (BIDI_OVERRIDE_RE.test(separators[i])) {
+      sentenceHasBidi.set(sIdx, true)
     }
   }
   for (const cl of clauses) {
@@ -1005,11 +1011,17 @@ function buildClauses(
     if (hasQuoteMark(trailingSep)) {
       sentenceHasQuote.set(cl.sentenceIndex, true)
     }
+    if (BIDI_OVERRIDE_RE.test(trailingSep)) {
+      sentenceHasBidi.set(cl.sentenceIndex, true)
+    }
   }
 
   for (const cl of clauses) {
     cl.hasQuestion = sentenceHasQuestion.get(cl.sentenceIndex) === true
     cl.hasQuoteOrReport = sentenceHasQuote.get(cl.sentenceIndex) === true
+    if (sentenceHasBidi.get(cl.sentenceIndex) === true && cl.tokStart <= cl.tokEnd) {
+      cl.unresolvedSpans.push([tokens[cl.tokStart].start, tokens[cl.tokEnd].end])
+    }
 
     const allowedClinicianNounIdx = new Set<number>()
     const hasClinician = cl.matches.some(m => m.id === "nurse" || m.id === "ward")
@@ -2684,6 +2696,7 @@ function splitCustomClauses(
   hasQuoteOrReport: boolean
   hasHedge: boolean
   hasThirdParty: boolean
+  hasBidiSpoof: boolean
 }> {
   const out: Array<{
     tokStart: number
@@ -2694,6 +2707,7 @@ function splitCustomClauses(
     hasQuoteOrReport: boolean
     hasHedge: boolean
     hasThirdParty: boolean
+    hasBidiSpoof: boolean
   }> = []
   if (tokens.length === 0) return out
 
@@ -2716,6 +2730,7 @@ function splitCustomClauses(
         hasQuoteOrReport: false,
         hasHedge: false,
         hasThirdParty: false,
+        hasBidiSpoof: false,
       })
     }
     curLinkBefore = nextLink
@@ -2787,9 +2802,10 @@ function splitCustomClauses(
     }
   }
 
-  // Propagate sentence question/quote and clause hedges/third-party flags
+  // Propagate sentence question/quote/bidi and clause hedges/third-party flags
   const sentQuestion = new Map<number, boolean>()
   const sentQuote = new Map<number, boolean>()
+  const sentBidi = new Map<number, boolean>()
   for (let i = 0; i < tokens.length; i++) {
     const cl = out.find(c => i >= c.tokStart && i <= c.tokEnd)
     const sIdx = cl ? cl.sentenceIndex : 0
@@ -2799,13 +2815,18 @@ function splitCustomClauses(
     if (hasQuoteMark(separators[i]) || REPORTING_VERBS.has(tokens[i].norm)) {
       sentQuote.set(sIdx, true)
     }
+    if (BIDI_OVERRIDE_RE.test(separators[i])) {
+      sentBidi.set(sIdx, true)
+    }
   }
   for (const cl of out) {
     const trailSep = separators[cl.tokEnd + 1] ?? ""
     if (trailSep.includes("?")) sentQuestion.set(cl.sentenceIndex, true)
     if (hasQuoteMark(trailSep)) sentQuote.set(cl.sentenceIndex, true)
+    if (BIDI_OVERRIDE_RE.test(trailSep)) sentBidi.set(cl.sentenceIndex, true)
     cl.hasQuestion = sentQuestion.get(cl.sentenceIndex) === true
     cl.hasQuoteOrReport = sentQuote.get(cl.sentenceIndex) === true
+    cl.hasBidiSpoof = sentBidi.get(cl.sentenceIndex) === true
     for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
       const norm = tokens[k].norm
       if (HEDGE_WORDS.has(norm) || norm === "andaza" || norm === "अंदाजा" || norm === "guess") {
@@ -2913,7 +2934,7 @@ export function evaluateCustomRegimenTeachBack(
   let hasAffirmativeCourtesy = false
   let hasNonCourtesyMaterial = false
   for (const cl of clauses) {
-    if (cl.hasQuestion || cl.hasQuoteOrReport || cl.hasHedge || cl.hasThirdParty) {
+    if (cl.hasQuestion || cl.hasQuoteOrReport || cl.hasHedge || cl.hasThirdParty || cl.hasBidiSpoof) {
       hasNonCourtesyMaterial = true
     }
     for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
@@ -2977,7 +2998,7 @@ export function evaluateCustomRegimenTeachBack(
     hasAmbiguity = true
   }
   for (const cl of clauses) {
-    if (cl.hasQuestion || cl.hasQuoteOrReport || cl.hasHedge || cl.hasThirdParty) {
+    if (cl.hasQuestion || cl.hasQuoteOrReport || cl.hasHedge || cl.hasThirdParty || cl.hasBidiSpoof) {
       hasAmbiguity = true
       allEvidence.push(makeEvidence([tokens[cl.tokStart].start, tokens[cl.tokEnd].end], "unresolved", "AMBIGUOUS"))
     }
@@ -3336,22 +3357,37 @@ export function evaluateCustomRegimenTeachBack(
       "rok",
       "रोक",
     ])
+    const OLD_MED_CONT_EXTRA_VERBS = new Set([
+      "use",
+      "continue",
+      "keep",
+      "chalu",
+      "चालू",
+      "jaari",
+      "jari",
+      "जारी",
+      "rakhunga",
+      "rakhungi",
+      "रखूंगा",
+      "rakho",
+      "रखो",
+    ])
     for (let cIdx = 0; cIdx < clauses.length; cIdx++) {
       const cl = clauses[cIdx]
-      const clauseNormText = tokens
-        .slice(cl.tokStart, cl.tokEnd + 1)
-        .map(t => t.norm)
-        .join(" ")
-      const hasNegOrStop = tokens
-        .slice(cl.tokStart, cl.tokEnd + 1)
-        .some(t => OLD_MED_NEG_TOKENS.has(t.norm))
+      const clTokens = tokens.slice(cl.tokStart, cl.tokEnd + 1)
+      const clauseNormText = clTokens.map(t => t.norm).join(" ")
+      const hasNegOrStop = clTokens.some(t => OLD_MED_NEG_TOKENS.has(t.norm))
+      const hasOldMedSubject = OLD_MED_SUBJECT_RE.test(clauseNormText)
+      const hasContinueOrTakeVerb = clTokens.some(
+        t => CUSTOM_TAKE_VERBS.has(t.norm) || OLD_MED_CONT_EXTRA_VERBS.has(t.norm)
+      )
       const clSpan: Span = [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
-      if (OLD_MED_CONT_RE.test(clauseNormText) && !hasNegOrStop) {
+      if (!hasNegOrStop && (OLD_MED_CONT_RE.test(clauseNormText) || (hasOldMedSubject && hasContinueOrTakeVerb))) {
         unsafeOldMedContinuation = true
         const ev = makeEvidence(clSpan, "!stop_old_med", "NEGATED")
         oldMedEvidence.push(ev)
         allEvidence.push(ev)
-      } else if (OLD_MED_SUBJECT_RE.test(clauseNormText) && hasNegOrStop) {
+      } else if (hasOldMedSubject && hasNegOrStop) {
         stopOldMedClauseSet.add(cIdx)
         const ev = makeEvidence(clSpan, "stop_old_med", "AFFIRMED")
         oldMedEvidence.push(ev)
@@ -3666,7 +3702,6 @@ export function evaluateCustomRegimenTeachBack(
   for (let cIdx = 0; cIdx < clauses.length; cIdx++) {
     const cl = clauses[cIdx]
     const isStoppedOldMedClause = stopOldMedClauseSet.has(cIdx)
-    let clUnitTok: number | null = null
     for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
       if (consumedOverdoseToks.has(k) || consumedFreqToks.has(k)) continue
       const norm = tokens[k].norm
@@ -3685,7 +3720,6 @@ export function evaluateCustomRegimenTeachBack(
           hasWrongUnit = true
         } else {
           hasMatchedUnit = true
-          clUnitTok = k
         }
         // Bare refusal without quantity ("goli nahi lunga"), excluding safe old-medicine cessation clauses
         let hasQtyInClause = false
@@ -3724,7 +3758,6 @@ export function evaluateCustomRegimenTeachBack(
         if (prox.negated) hasDoseNegated = true
       }
     }
-    void clUnitTok
   }
 
   let doseSlot: SlotFinding = emptySlot("MISSING")

@@ -222,7 +222,8 @@ export function buildDefaultRegimenOrder(regimen: CustomRegimen): string {
   return `${doseText} ${unitText} ${timingText} ${freqText}. Double dose nahi leni.`
 }
 
-function sanitizePlainField(raw: string, maxLength: number): string {
+function sanitizePlainField(raw: unknown, maxLength: number): string {
+  if (typeof raw !== "string") return ""
   // Strip ASCII control characters so custom cards render only safe plain text.
   return raw
     .replace(/[\u0000-\u001F\u007F]/g, " ")

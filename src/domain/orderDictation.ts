@@ -56,18 +56,24 @@ const PRECOMPOSED_NUKTA_MAP: Record<string, string> = {
   "\u095f": "\u092f", // य़ -> य
 }
 
+const INVISIBLE_FORMAT_CHARS_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]+/g
+
 /**
  * Normalize messy bedside / dictation text safely before deterministic scanning:
- * - clamps raw input length to 500 UTF-16 chars first (DoS guard)
+ * - clamps raw input to a bounded prefix first (DoS guard)
+ * - strips invisible zero-width joiners and Bidi override/isolate format controls
  * - strips ASCII control characters into single spaces
  * - applies Unicode NFC normalization
  * - folds Devanagari digits (०–९) to ASCII (0–9)
  * - folds Devanagari nukta marks (\u093c and precomposed क़–य़)
  * - normalizes curly quotes and en/em dashes
+ * - clamps normalized output to 500 UTF-16 chars
  */
 export function normalizeDictatedOrderInput(rawText: string): string {
   if (typeof rawText !== "string") return ""
-  const bounded = rawText.slice(0, MAX_ORDER_DICTATION_CHARS)
+  const prebounded = rawText.slice(0, MAX_ORDER_DICTATION_CHARS * 4)
+  const visibleOnly = prebounded.replace(INVISIBLE_FORMAT_CHARS_RE, "")
+  const bounded = visibleOnly.slice(0, MAX_ORDER_DICTATION_CHARS)
   const stripped = bounded.replace(/[\u0000-\u001f\u007f]+/g, " ").normalize("NFC")
   let out = ""
   for (let i = 0; i < stripped.length; i++) {
@@ -98,16 +104,28 @@ export interface TermMatch {
   end: number
 }
 
+const TERM_REGEX_CACHE = new Map<string, RegExp>()
+
+function getCompiledTermRegex(pattern: string): RegExp {
+  let cached = TERM_REGEX_CACHE.get(pattern)
+  if (!cached) {
+    cached = new RegExp(
+      `(?:^|[^\\p{L}\\p{M}\\p{N}])(${pattern})(?=$|[^\\p{L}\\p{M}\\p{N}])`,
+      "giu"
+    )
+    TERM_REGEX_CACHE.set(pattern, cached)
+  }
+  cached.lastIndex = 0
+  return cached
+}
+
 /**
  * Unicode-safe word/phrase boundary matcher (safe on Devanagari base + combining marks).
  * Uses `(?:^|[^\p{L}\p{M}\p{N}])` and `(?=$|[^\p{L}\p{M}\p{N}])` with `/iu` instead of ASCII `\b`.
  */
 export function matchTerm(text: string, pattern: string): TermMatch[] {
   if (!text || !pattern) return []
-  const re = new RegExp(
-    `(?:^|[^\\p{L}\\p{M}\\p{N}])(${pattern})(?=$|[^\\p{L}\\p{M}\\p{N}])`,
-    "giu"
-  )
+  const re = getCompiledTermRegex(pattern)
   const matches: TermMatch[] = []
   let m: RegExpExecArray | null
   while ((m = re.exec(text)) !== null) {
@@ -123,6 +141,7 @@ export function matchTerm(text: string, pattern: string): TermMatch[] {
       end: start + captured.length,
     })
   }
+  re.lastIndex = 0
   return matches
 }
 
@@ -266,6 +285,18 @@ const TITLE_BOUNDARY_RE = new RegExp(
 const DRUG_STRENGTH_RE =
   /(?:^|[^\p{L}\p{M}\p{N}])\d+(?:\.\d+)?\s*(?:mg|mcg|ug|ml|gm|g|iu|%)(?=$|[^\p{L}\p{M}\p{N}])/iu
 
+const STOP_CLAUSE_RE =
+  /(?:^|[^\p{L}\p{M}\p{N}])((?:(?:stop|discontinue|avoid)\s+(?:the\s+)?(?:old|prior|previous)\s+(?:[^,;.।\n]|\.(?=\d)){1,160}?|(?:purani|pehle\s+wali|पुरानी|पहले\s+वाली)\s+(?:[^,;.।\n]|\.(?=\d)){1,160}?(?:band(?:\s*karen|\s*karein|\s*karo|\s*karna)?|chhod(?:\s*den|\s*do)?|बंद(?:\s*करें|\s*करो|\s*करना)?)))(?=$|[,;.।]|\s+(?:follow[\s-]?up|red[\s-]*flag|warning|bed(?:\s+no\.?)?\s*\d+))/giu
+
+const FOLLOW_CLAUSE_RE =
+  /(?:^|[^\p{L}\p{M}\p{N}])((?:follow[\s-]?up(?:\s+(?:in|after|within|at|on))?\s+|(?:opd|clinic)\s+review(?:\s+(?:in|after|within))?\s+|review\s+(?:in|after|within)\s+)[^,;.।]{1,100}?)(?=$|[,;.।]|\s+(?:red[\s-]*flag|warning|stop\s+old|bed(?:\s+no\.?)?\s*\d+))/iu
+
+const RED_CLAUSE_RE =
+  /(?:^|[^\p{L}\p{M}\p{N}])((?:(?:red[\s-]*flags?(?:\s+warning)?|warning)\s*[:\-]?\s*[^,;.।]{1,140}|(?:return\s+(?:urgently|immediately)|seek\s+care)\s+(?:if|for)\s+[^,;.।]{1,140}))(?=$|[,;.।]|\s+(?:follow[\s-]?up|bed(?:\s+no\.?)?\s*\d+))/iu
+
+const BED_CLAUSE_RE =
+  /(?:^|[^\p{L}\p{M}\p{N}])(bed(?:\s*(?:no\.?|number|#))?\s+(?!time\b)(?:[a-z0-9-]*\d[a-z0-9-]*(?:\s+(?:[a-z]|ward(?:\s+[a-z0-9]+)?|icu))?|[a-z]{1,4}\d+))(?=$|[,;.।]|[^\p{L}\p{M}\p{N}])/iu
+
 function extractOptionalClauses(text: string): {
   medicationChange: MedicationChange
   stoppedMedicineNoteEn: string
@@ -280,11 +311,9 @@ function extractOptionalClauses(text: string): {
   let stoppedMedicineNoteEn = ""
   const stopSpans: TermMatch[] = []
 
-  const stopRe =
-    /(?:^|[^\p{L}\p{M}\p{N}])((?:(?:stop|discontinue|avoid)\s+(?:the\s+)?(?:old|prior|previous)\s+.+?|(?:purani|pehle\s+wali|पुरानी|पहले\s+वाली)\s+.+?(?:band(?:\s*karen|\s*karein|\s*karo|\s*karna)?|chhod(?:\s*den|\s*do)?|बंद(?:\s*करें|\s*करो|\s*करना)?)))(?=$|[,;.।]|\s+(?:follow[\s-]?up|red[\s-]*flag|warning|bed(?:\s+no\.?)?\s*\d+))/giu
-
+  STOP_CLAUSE_RE.lastIndex = 0
   let sm: RegExpExecArray | null
-  while ((sm = stopRe.exec(text)) !== null) {
+  while ((sm = STOP_CLAUSE_RE.exec(text)) !== null) {
     const clause = sm[1]?.trim()
     if (!clause) continue
     const start = sm.index + (sm[0].length - sm[1].length)
@@ -294,6 +323,7 @@ function extractOptionalClauses(text: string): {
       stoppedMedicineNoteEn = clampField(capitalizeSentence(clause), STOPPED_NOTE_MAX_CHARS)
     }
   }
+  STOP_CLAUSE_RE.lastIndex = 0
 
   if (medicationChange === "NEW") {
     const doseChangedHits = matchTerm(
@@ -308,9 +338,7 @@ function extractOptionalClauses(text: string): {
   // Follow-up window (e.g. "follow up in 7 days", "OPD review in 48 hours")
   let followUpWindowEn: string | undefined
   const followUpSpans: TermMatch[] = []
-  const followRe =
-    /(?:^|[^\p{L}\p{M}\p{N}])((?:follow[\s-]?up(?:\s+(?:in|after|within|at|on))?\s+|(?:opd|clinic)\s+review(?:\s+(?:in|after|within))?\s+|review\s+(?:in|after|within)\s+)[^,;.।]+?)(?=$|[,;.।]|\s+(?:red[\s-]*flag|warning|stop\s+old|bed(?:\s+no\.?)?\s*\d+))/iu
-  const fm = followRe.exec(text)
+  const fm = FOLLOW_CLAUSE_RE.exec(text)
   if (fm && fm[1]) {
     const cleanFollow = clampField(capitalizeSentence(fm[1]), FOLLOW_UP_MAX_CHARS)
     if (cleanFollow) {
@@ -322,9 +350,7 @@ function extractOptionalClauses(text: string): {
 
   // Red-flag warning clause
   let redFlagWarningEn: string | undefined
-  const redRe =
-    /(?:^|[^\p{L}\p{M}\p{N}])((?:(?:red[\s-]*flags?(?:\s+warning)?|warning)\s*[:\-]?\s*[^,;.।]+|(?:return\s+(?:urgently|immediately)|seek\s+care)\s+(?:if|for)\s+[^,;.।]+))(?=$|[,;.।]|\s+(?:follow[\s-]?up|bed(?:\s+no\.?)?\s*\d+))/iu
-  const rm = redRe.exec(text)
+  const rm = RED_CLAUSE_RE.exec(text)
   if (rm && rm[1]) {
     const strippedLead = rm[1].replace(/^(?:red[\s-]*flags?(?:\s+warning)?|warning)\s*[:\-]?\s*/iu, "")
     const cleanRed = clampField(capitalizeSentence(strippedLead || rm[1]), RED_FLAG_MAX_CHARS)
@@ -336,9 +362,7 @@ function extractOptionalClauses(text: string): {
   // Suggested Bed / Case label (guarded against false match on "bed time" and trailing dosing words)
   let suggestedBedLabel: string | undefined
   const bedSpans: TermMatch[] = []
-  const bedRe =
-    /(?:^|[^\p{L}\p{M}\p{N}])(bed(?:\s*(?:no\.?|number|#))?\s+(?!time\b)(?:[a-z0-9-]*\d[a-z0-9-]*(?:\s+(?:[a-z]|ward(?:\s+[a-z0-9]+)?|icu))?|[a-z]{1,4}\d+))(?=$|[,;.।]|[^\p{L}\p{M}\p{N}])/iu
-  const bm = bedRe.exec(text)
+  const bm = BED_CLAUSE_RE.exec(text)
   if (bm && bm[1]) {
     const cleanBed = clampField(capitalizeSentence(bm[1]), BED_LABEL_MAX_CHARS)
     if (cleanBed) {
@@ -429,7 +453,8 @@ export function parseDictatedWardOrder(rawText: string): DictatedOrderParseResul
 
   // 3. Scan & mask Frequency BEFORE Dose so frequency numbers never collide with dose units
   let freqWorkingText = workingText
-  for (const rule of FREQUENCY_RULES) {
+  for (let i = 0; i < FREQUENCY_RULES.length; i++) {
+    const rule = FREQUENCY_RULES[i]
     const hits = matchTerm(freqWorkingText, rule.pattern)
     if (hits.length > 0) {
       if (rule.value === "UNSUPPORTED") {
@@ -437,13 +462,16 @@ export function parseDictatedWardOrder(rawText: string): DictatedOrderParseResul
       } else {
         freqSet.add(rule.value)
       }
-      freqWorkingText = maskSpans(freqWorkingText, hits)
+      if (i < FREQUENCY_RULES.length - 1) {
+        freqWorkingText = maskSpans(freqWorkingText, hits)
+      }
     }
   }
 
   // 4. Scan Dose Units on frequency-masked text
   let doseWorkingText = freqWorkingText
-  for (const rule of DOSE_RULES) {
+  for (let i = 0; i < DOSE_RULES.length; i++) {
+    const rule = DOSE_RULES[i]
     const hits = matchTerm(doseWorkingText, rule.pattern)
     if (hits.length > 0) {
       if (rule.value === "UNSUPPORTED") {
@@ -451,17 +479,22 @@ export function parseDictatedWardOrder(rawText: string): DictatedOrderParseResul
       } else {
         doseSet.add(rule.value)
       }
-      doseWorkingText = maskSpans(doseWorkingText, hits)
+      if (i < DOSE_RULES.length - 1) {
+        doseWorkingText = maskSpans(doseWorkingText, hits)
+      }
     }
   }
 
   // 5. Scan Timing across regimen text (mask longest-first so compound phrases cannot double-match)
   let timingWorkingText = workingText
-  for (const rule of TIMING_RULES) {
+  for (let i = 0; i < TIMING_RULES.length; i++) {
+    const rule = TIMING_RULES[i]
     const hits = matchTerm(timingWorkingText, rule.pattern)
     if (hits.length > 0) {
       timingSet.add(rule.value)
-      timingWorkingText = maskSpans(timingWorkingText, hits)
+      if (i < TIMING_RULES.length - 1) {
+        timingWorkingText = maskSpans(timingWorkingText, hits)
+      }
     }
   }
 

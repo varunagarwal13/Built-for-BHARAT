@@ -3,11 +3,12 @@ import { SEED } from "../domain/parser"
 import { verifyReceiptSync } from "./receipts"
 
 function sanitizeCsvFormulaCell(raw: string): string {
-  // Neutralize spreadsheet formula prefixes (including leading whitespace + control prefixes) before RFC-4180 quoting.
-  if (/^[=+\-@\t\r]/.test(raw) || /^[=+\-@]/.test(raw.trimStart())) {
-    return `'${raw}`
+  // Neutralize spreadsheet formula prefixes at cell start and after embedded line breaks before RFC-4180 quoting.
+  const lineSafe = raw.replace(/(\r\n|\r|\n)([ \t]*[=+\-@]|\t)/g, "$1'$2")
+  if (/^[=+\-@\t\r]/.test(lineSafe) || /^[=+\-@]/.test(lineSafe.trimStart())) {
+    return `'${lineSafe}`
   }
-  return raw
+  return lineSafe
 }
 
 function csvEscape(cell: string): string {

@@ -264,6 +264,10 @@ export function Frame5Scenario({
                         <Button
                           type="button"
                           variant="outline"
+                          disabled={
+                            state.voiceState === "b_listening" ||
+                            state.pendingSubmissionToken !== null
+                          }
                           onClick={() => onSpeakPrompt(template.scenario.prompt)}
                           className="min-h-[64px] rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-6 py-4 text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
                         >

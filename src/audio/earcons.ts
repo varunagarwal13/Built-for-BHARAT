@@ -64,6 +64,7 @@ export async function playEarcon(
 
   try {
     let offset = 0
+    const activeOscillators: OscillatorNode[] = []
     for (const step of steps) {
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
@@ -81,6 +82,7 @@ export async function playEarcon(
       gain.connect(ctx.destination)
       osc.start(t0)
       osc.stop(tEnd)
+      activeOscillators.push(osc)
       offset += step.durationSec
     }
 
@@ -90,6 +92,14 @@ export async function playEarcon(
         "abort",
         () => {
           clearTimeout(timer)
+          for (const osc of activeOscillators) {
+            try {
+              osc.stop()
+              osc.disconnect()
+            } catch {
+              // Ignore already-stopped oscillator on abort
+            }
+          }
           resolve()
         },
         { once: true }

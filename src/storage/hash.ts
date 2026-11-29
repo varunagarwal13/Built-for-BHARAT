@@ -1,24 +1,35 @@
-/** Serialize plain JSON values with UTF-16 key ordering and finite safe integers. */
-export function canonicalJSON(value: unknown): string {
+const MAX_CANONICAL_JSON_DEPTH = 64
+
+function serializeCanonicalJson(value: unknown, depth: number): string {
+  if (depth > MAX_CANONICAL_JSON_DEPTH) {
+    throw new TypeError("Receipt JSON exceeds maximum nesting depth")
+  }
   if (value === null || typeof value === "boolean" || typeof value === "string") {
     return JSON.stringify(value)
   }
   if (typeof value === "number" && Number.isFinite(value)) {
     return JSON.stringify(Object.is(value, -0) ? 0 : value)
   }
-  if (Array.isArray(value)) return "[" + Array.from(value, canonicalJSON).join(",") + "]"
+  if (Array.isArray(value)) {
+    return "[" + Array.from(value, item => serializeCanonicalJson(item, depth + 1)).join(",") + "]"
+  }
   if (typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype) {
     const obj = value as Record<string, unknown>
     return (
       "{" +
       Object.keys(obj)
         .sort()
-        .map(key => JSON.stringify(key) + ":" + canonicalJSON(obj[key]))
+        .map(key => JSON.stringify(key) + ":" + serializeCanonicalJson(obj[key], depth + 1))
         .join(",") +
       "}"
     )
   }
   throw new TypeError("Receipt contains a non-JSON value")
+}
+
+/** Serialize plain JSON values with UTF-16 key ordering and finite safe integers. */
+export function canonicalJSON(value: unknown): string {
+  return serializeCanonicalJson(value, 0)
 }
 
 const roundConstants = Uint32Array.of(

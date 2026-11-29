@@ -5,8 +5,8 @@ A browser-based Hindi/Hinglish teach-back rehearsal using fictional, non-PHI dis
 **Run locally** — `docker compose up --build` → http://localhost:3000 (`3000:80`, no `.env` or API key).
 **Live URL** — https://samjha-one.vercel.app/ · **Green Linux Compose CI (`847b949`)** — https://github.com/varunagarwal13/Built-for-BHARAT/actions/runs/46248178541 (Ubuntu 24.04 Linux Compose Smoke).
 **60-second judge path** — Try a Recorded Request → Politeness reflex → Start practice → Run sample answer → RED 0/3. Choose another card → Discard rehearsal → Full teach-back and scenario → Elder Self → Start practice → Run sample answer → Agla sawaal → Run sample answer → Review demo. At review, select I checked the answers, then Approve & Seal to open the receipt. Use Skip audio when shown.
-**Verification** — 130 Vitest unit tests across 10 suites · 32 Chromium Playwright specs across 8 E2E suites.
-**Evaluator & Ward Tools** — Dual-View Bedside Handoff (`Nurse Desk` ↔ `Patient View`), isolated local Ward Cases roster (`samajh_ward_cases_v1`, zero PHI), F2 Custom Ward Card Creator (parameterized `customRegimen`, protocol-consistency guard requiring displayed `order` to match the selected scoring protocol, offline Ward Protocol Pack `.json` with `Scored rehearsal unavailable` inspection/export for mismatched legacy cards), F2 Wispr Parser Sandbox, Saved Receipts Ward Audit `.csv`, and F7 1080×1350 Family Card PNG.
+**Verification** — 154 Vitest unit tests across 14 suites · 40 Chromium Playwright specs across 10 E2E suites (4 viewports: `1440×900`, `1366×640`, `768×1024`, `375×812`).
+**Evaluator & Ward Tools** — 3-Actor Relay (**Doctor Order (Wispr) autofill** via `src/domain/orderDictation.ts` → **Nurse Desk** → isolated **Patient View**), isolated local Ward Cases roster (`samajh_ward_cases_v1`, zero PHI), F2 Custom Ward Card Creator (parameterized `customRegimen`, protocol-consistency guard requiring displayed `order` to match the selected scoring protocol, offline Ward Protocol Pack `.json` with `Scored rehearsal unavailable` inspection/export for mismatched legacy cards), F2 Wispr Parser Sandbox, Saved Receipts Ward Audit `.csv`, and F7 1080×1350 Family Card PNG.
 **Speech, Offline Boundary & Architecture** — Offline scripted evaluator and local scoring, Stage A text recovery, and browser Web Speech for the live two-stage path (Wispr Flow Desktop operates as an external OS dictation input); browser-local zero-API-key storage, SHA-256 receipts, 5-second mono PCM16 WAV (at the browser's decoded sample rate), and PNG export (`wispr-flow-import.csv` is a separate 1-column desktop import; live browser Web Speech ASR uses the browser's speech service when online and requires explicit consent disclosure on `F3`). Technical & hospital IT spec: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 **Provenance** — Synthetic reconstructions for rehearsal. Human approval is required. The receipt digest checks local content integrity.
 
@@ -52,19 +52,20 @@ In an isolated headless Chromium run with scripted input, the full **60-second j
 
 ---
 
-## 3. Deterministic Indic NLU & Custom Regimen Parser (`30/30` Oracle + `24` Indic NLU + `7` Regimen Matrix)
+## 3. Deterministic Indic NLU, Doctor Dictation & Adversarial Hardening
 
-`parseMedicalTeachBack(input: ParseInput): ParseResult` in [`src/domain/parser.ts`](src/domain/parser.ts) is pure, stateless, and synchronous:
+`parseMedicalTeachBack(input: ParseInput): ParseResult` in [`src/domain/parser.ts`](src/domain/parser.ts) and `parseDictatedWardOrder(rawText: string)` in [`src/domain/orderDictation.ts`](src/domain/orderDictation.ts) are pure, stateless, and synchronous:
 
 - Preserves raw UTF-16 spans, punctuation, Roman/Devanagari tokens, and `±3`-token clause negation scope without hallucinating missing slots or choosing between conflicting ASR alternatives.
-- Separates core 3-slot teach-back comprehension (`dose_qty`, `timing_food`, `prohibition_or_redflag`) from explicit `frequency` when specified on a card, and supports parameterized `customRegimen` cards (`route`, `timing`, `frequencyPerDay`, `doseUnits`).
+- Separates core 3-slot teach-back comprehension (`dose_qty`, `timing_food`, `prohibition_or_redflag`) from explicit `frequency` when specified on a card, supports parameterized `customRegimen` cards (`route`, `timing`, `frequencyPerDay`, `doseUnits`), enforces bare old-medicine continuation detection on `STOP_OLD_MED`, and flags Bidi RTL override controls as `AMBIGUOUS`.
+- Enables deterministic Doctor Order (`1-0-1`, `0-0-1`, `0.5-0-0`, Hinglish/Devanagari) extraction in [`src/domain/orderDictation.ts`](src/domain/orderDictation.ts) with fail-closed conflict detection, ZWJ/Bidi stripping, and pre-filled Custom Ward Card creation.
 - Enforces Stage B independence (`READY` on Stage A never satisfies Stage B, and conflicting immediate actions veto `ASK_NURSE`).
 - Maps authorized clinician aliases (`"doctor"`, `"डॉक्टर"`, `"डाक्टर"`) onto the `nurse` lexeme (`d1`).
 
-Run the parser and custom-regimen suites:
+Run the deterministic unit, clinical-safety, security, and audio-race Vitest suites:
 
 ```sh
-npx vitest run tests/hinglish-parser.test.ts tests/indic-nlu.test.ts tests/custom-regimen.test.ts --reporter=verbose
+npm test
 ```
 
 ---

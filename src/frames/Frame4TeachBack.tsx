@@ -366,6 +366,10 @@ export function Frame4TeachBack({
                         <Button
                           type="button"
                           variant="outline"
+                          disabled={
+                            state.voiceState === "a_listening" ||
+                            state.pendingSubmissionToken !== null
+                          }
                           onClick={() => onSpeakPrompt(template.teachPrompt)}
                           className="min-h-[64px] rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-6 py-4 text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
                         >
