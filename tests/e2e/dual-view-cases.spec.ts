@@ -105,6 +105,18 @@ test.describe("Dual-View Bedside Handoff & Local Ward Cases IndexedDB", () => {
       )
       await assertNoHorizontalOverflow("F2-NurseDesk-initial")
 
+      // Rehomed Nurse F4 Home button witness (before Patient handoff)
+      await page.getByRole("button", { name: "Morning tablet", exact: true }).click()
+      await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
+      await page.getByRole("radio", { name: "Elder Self", exact: true }).click()
+      await page.getByRole("checkbox", { name: "Allow browser speech for this sample", exact: true }).check()
+      await page.getByRole("button", { name: "Start practice", exact: true }).click()
+      await expect(page.locator('main[data-frame="F4"]')).toHaveAttribute("data-voice-state", "a_ready")
+      await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible()
+      await page.getByRole("button", { name: "Choose another card", exact: true }).click()
+      await page.getByRole("alertdialog").getByRole("button", { name: "Discard rehearsal", exact: true }).click()
+      await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+
       // Enter Nurse ID (Demo)
       await page.getByLabel("Nurse ID (Demo)", { exact: true }).fill("RN-402")
 
@@ -159,10 +171,11 @@ test.describe("Dual-View Bedside Handoff & Local Ward Cases IndexedDB", () => {
       await page.getByRole("checkbox", { name: "Allow browser speech for this sample", exact: true }).check()
       await page.getByRole("button", { name: "Start practice", exact: true }).click()
 
-      // F4 Patient isolation: "Choose another card" hidden
+      // F4 Patient isolation: "Choose another card" & "Home" hidden, "Clinician Exit" present
       await expect(page.locator('main[data-frame="F4"]')).toHaveAttribute("data-voice-state", "a_ready")
       await expect(page.getByRole("button", { name: "Choose another card", exact: true })).toHaveCount(0)
-      await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible()
+      await expect(page.getByRole("button", { name: "Home", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Return to Nurse Desk", exact: true })).toBeVisible()
       await expect(page.getByRole("button", { name: "Nurse help", exact: true })).toBeVisible()
       await assertNoHorizontalOverflow("F4-PatientView")
 
@@ -185,15 +198,18 @@ test.describe("Dual-View Bedside Handoff & Local Ward Cases IndexedDB", () => {
       await page.getByRole("button", { name: "Continue without clip", exact: true }).click()
       await page.getByRole("button", { name: "Decline recording", exact: true }).click()
 
-      // F6 Clinical Review: handoff banner + Approve & Seal
+      // F6 Clinical Review: handoff banner + explicit takeover before Approve & Seal
       await expect(page.locator('main[data-frame="F6"]')).toHaveAttribute("data-voice-state", "nurse_review")
       await expect(
         page.getByText("Clinician review — Please hand the device back to the nurse to verify and seal.", {
           exact: true,
         })
       ).toBeVisible()
+      await expect(page.getByRole("button", { name: "Approve & Seal", exact: true })).toHaveCount(0)
       await assertNoHorizontalOverflow("F6-PatientHandoff")
 
+      await page.getByRole("button", { name: "Clinician Exit", exact: true }).click()
+      await expect(page.getByRole("heading", { name: "Review before sealing", exact: true })).toBeFocused()
       await page.getByRole("checkbox", { name: "I checked the answers", exact: true }).check()
       await page.getByRole("button", { name: "Approve & Seal", exact: true }).click()
 

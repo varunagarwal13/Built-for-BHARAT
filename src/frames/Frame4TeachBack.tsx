@@ -57,6 +57,8 @@ export function Frame4TeachBack({
   const [fallbackDraft, setFallbackDraft] = useState("")
   useReportShellFrame("F4")
   const template = state.template!
+  const isPatient = state.viewRole === "PATIENT"
+  const isJudge = state.mode === "EVALUATOR" || state.originMode === "EVALUATOR"
   const lastTurn = [...state.turns].reverse().find(t => t.input.stage === "A") ?? null
   const lastRepair = state.repairs[state.repairs.length - 1] ?? null
 
@@ -145,25 +147,37 @@ export function Frame4TeachBack({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          {state.viewRole !== "PATIENT" && (
+          {isPatient ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
+              aria-label="Return to Nurse Desk"
               onClick={onRequestExit}
-              className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/70 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+              className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#FFFFFF]/90 hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
             >
-              Choose another card
+              Clinician Exit
             </Button>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onRequestExit}
+                className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/70 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+              >
+                Choose another card
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onGoHome}
+                className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/55 bg-transparent px-4 font-semibold text-[#FFFFFF]/90 hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+              >
+                <Home className="size-4" aria-hidden="true" />
+                <span>Home</span>
+              </Button>
+            </>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onGoHome}
-            className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/55 bg-transparent px-4 font-semibold text-[#FFFFFF]/90 hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
-          >
-            <Home className="size-4" aria-hidden="true" />
-            <span>Home</span>
-          </Button>
         </div>
       </header>
 
@@ -278,14 +292,16 @@ export function Frame4TeachBack({
                         >
                           Try again
                         </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={onUseEvaluatorExit}
-                          className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D]"
-                        >
-                          Use evaluator
-                        </Button>
+                        {isJudge && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={onUseEvaluatorExit}
+                            className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D]"
+                          >
+                            Use evaluator
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           variant="outline"
@@ -444,15 +460,17 @@ export function Frame4TeachBack({
                   )
                 )}
 
-                <Button
-                  ref={detailsTriggerRef}
-                  type="button"
-                  variant="outline"
-                  onClick={() => setDetailsOpen(true)}
-                  className="min-h-[64px] rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-6 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
-                >
-                  Nurse details
-                </Button>
+                {!isPatient && (
+                  <Button
+                    ref={detailsTriggerRef}
+                    type="button"
+                    variant="outline"
+                    onClick={() => setDetailsOpen(true)}
+                    className="min-h-[64px] rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-6 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+                  >
+                    Nurse details
+                  </Button>
+                )}
               </div>
             </section>
           )}
@@ -464,24 +482,29 @@ export function Frame4TeachBack({
         </div>
       </div>
 
-      <footer className="action-row mx-auto flex w-full max-w-[1080px] flex-wrap items-center justify-between gap-4 border-t border-[#FFFFFF]/20 pt-5">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onNurseHelp}
-          className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
-        >
-          <LifeBuoy className="size-5" aria-hidden="true" />
-          <span>Nurse help</span>
-        </Button>
-      </footer>
+      {!state.captureError && (
+        <footer className="action-row mx-auto flex w-full max-w-[1080px] flex-wrap items-center justify-between gap-4 border-t border-[#FFFFFF]/20 pt-5">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onNurseHelp}
+            className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+          >
+            <LifeBuoy className="size-5" aria-hidden="true" />
+            <span>Nurse help</span>
+          </Button>
+        </footer>
+      )}
 
-      <NurseDetailsDialog
-        open={detailsOpen}
-        onOpenChange={handleDetailsChange}
-        template={template}
-        turn={lastTurn}
-      />
+      {!isPatient && (
+        <NurseDetailsDialog
+          open={detailsOpen}
+          onOpenChange={handleDetailsChange}
+          template={template}
+          turn={lastTurn}
+          showTechnicalEvidence={isJudge}
+        />
+      )}
     </main>
   )
 }

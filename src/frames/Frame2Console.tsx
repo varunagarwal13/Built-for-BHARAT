@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Archive, ArrowLeft, ArrowRight, ClipboardList, Download, Droplets, FileCheck2, Mic, Pill, Plus, ShieldCheck, Stethoscope, Trash2, Upload } from "lucide-react"
+import { Archive, ArrowLeft, ArrowRight, BookOpen, ClipboardList, Download, Droplets, Mic, Pill, Plus, ShieldCheck, Stethoscope, Trash2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CaseContext, Preset, Template, TemplateId, ViewRole } from "../domain/contracts"
 import { SEED } from "../domain/parser"
@@ -20,7 +20,7 @@ import {
   validateWardPackFileMeta,
   type SavedCustomCardEntry,
 } from "./CustomCardDialog"
-import { SavedReceiptsDialog, WardCasesDialog } from "./Dialogs"
+import { DictionaryDialog, SavedReceiptsDialog, WardCasesDialog } from "./Dialogs"
 import { NurseMotionButton } from "./NurseMotionPrimitives"
 import { useReportShellFrame } from "./ShellContinuity"
 import { WisprParserSandbox } from "./WisprParserSandbox"
@@ -43,6 +43,14 @@ const TIMING_SUMMARY_LABELS: Record<string, string> = {
   "night+after_food": "Night, after food",
   after_food: "After meal (PC)",
   "night+before_sleep": "At bedtime (HS)",
+}
+
+const PATIENT_TIMING_SUMMARY_LABELS: Record<string, string> = {
+  "morning+empty_stomach": "Morning, empty stomach",
+  "morning+evening": "Morning and evening",
+  "night+after_food": "Night, after food",
+  after_food: "After meal",
+  "night+before_sleep": "At bedtime",
 }
 
 const PRECAUTION_SUMMARY_LABELS: Record<string, string> = {
@@ -147,6 +155,9 @@ export function Frame2Console({
   const [doctorNotice, setDoctorNotice] = useState<string | null>(null)
   const [packFeedback, setPackFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null)
   const packFileInputRef = useRef<HTMLInputElement | null>(null)
+  const [staffTab, setStaffTab] = useState<"doctor" | "nurse">("nurse")
+  const [dictOpen, setDictOpen] = useState(false)
+  const dictTriggerRef = useRef<HTMLButtonElement | null>(null)
   useReportShellFrame("F2")
 
   useEffect(() => {
@@ -178,6 +189,13 @@ export function Frame2Console({
     if (!open) {
       const targetRef = customDialogMode === "doctor" ? doctorOrderTriggerRef : customCardTriggerRef
       requestAnimationFrame(() => targetRef.current?.focus())
+    }
+  }
+
+  const handleDictOpenChange = (open: boolean) => {
+    setDictOpen(open)
+    if (!open) {
+      requestAnimationFrame(() => dictTriggerRef.current?.focus())
     }
   }
 
@@ -269,499 +287,103 @@ export function Frame2Console({
     }
   }
 
+  const renderTemplateSummary = (template: Template, timingMap: Record<string, string>) => (
+    <dl className="min-w-0 flex-1 divide-y divide-[#D8E2EF] border-t border-[#D8E2EF] text-xs text-[#07164D] min-[960px]:border-t-0">
+      <div className="flex items-center justify-between gap-2 py-1">
+        <dt className="font-semibold text-[#07164D]/85">Dose</dt>
+        <dd className="text-right font-semibold text-[#07164D]">
+          {template.customRegimen
+            ? `${humanizeSummary(DOSE_SUMMARY_LABELS, template.expected.dose_qty)} · ${template.customRegimen.frequencyPerDay}× daily`
+            : humanizeSummary(DOSE_SUMMARY_LABELS, template.expected.dose_qty)}
+        </dd>
+      </div>
+      <div className="flex items-center justify-between gap-2 py-1">
+        <dt className="font-semibold text-[#07164D]/85">Timing</dt>
+        <dd className="text-right font-semibold text-[#07164D]">
+          {humanizeSummary(timingMap, template.expected.timing_food)}
+        </dd>
+      </div>
+      <div className="flex items-center justify-between gap-2 py-1">
+        <dt className="font-semibold text-[#07164D]/85">Precaution</dt>
+        <dd className="text-right font-semibold text-[#07164D]">
+          {humanizeSummary(PRECAUTION_SUMMARY_LABELS, template.expected.prohibition_or_redflag)}
+        </dd>
+      </div>
+    </dl>
+  )
+
+  const assignedPatientTemplate =
+    handoffTemplate ??
+    (handoffTemplateId
+      ? SEED.templates.find(t => t.templateId === handoffTemplateId) ?? null
+      : null)
+
   return (
     <main data-frame="F2" data-voice-state="setup" className="py-6 sm:py-8">
       <div className="nurse-container space-y-6">
         <ClinicalStepper
           activeStep={1}
           actions={
-            viewRole === "PATIENT" ? (
-              <Button
-                type="button"
-                variant="outline"
-                aria-label="Return to Nurse Desk"
-                onClick={() => onSetViewRole("NURSE")}
-                className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 text-sm font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-              >
-                Clinician Exit
-              </Button>
-            ) : (
+            consoleTab === "EVALUATOR" ? (
               <>
                 <NurseMotionButton
-                  buttonRef={doctorOrderTriggerRef}
                   type="button"
                   variant="outline"
                   onClick={() => {
-                    setCustomDialogMode("doctor")
-                    setCustomDialogOpen(true)
+                    setStaffTab("nurse")
+                    onSetTab("LIVE")
                   }}
-                  icon={<Stethoscope className="size-4" />}
+                  icon={<Mic className="size-4" />}
                   className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
                 >
-                  Doctor Order (Wispr)
-                </NurseMotionButton>
-                <NurseMotionButton
-                  buttonRef={wardCasesTriggerRef}
-                  type="button"
-                  variant="outline"
-                  onClick={() => setCasesOpen(true)}
-                  icon={<ClipboardList className="size-4" />}
-                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                >
-                  {`Ward Cases (${wardCases.length})`}
-                </NurseMotionButton>
-                <NurseMotionButton
-                  buttonRef={receiptsTriggerRef}
-                  type="button"
-                  variant="outline"
-                  onClick={() => setReceiptsOpen(true)}
-                  icon={<Archive className="size-4" />}
-                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                >
-                  Saved receipts
+                  Live rehearsal
                 </NurseMotionButton>
                 <NurseMotionButton
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   onClick={onGoHome}
                   icon={<ArrowLeft className="size-4" />}
-                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                  className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#07164D]"
                 >
                   Home
                 </NurseMotionButton>
               </>
+            ) : viewRole === "PATIENT" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label="Return to Nurse Desk"
+                onClick={() => onSetViewRole("NURSE")}
+                className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#07164D]"
+              >
+                Clinician Exit
+              </Button>
+            ) : (
+              <NurseMotionButton
+                type="button"
+                variant="ghost"
+                onClick={onGoHome}
+                icon={<ArrowLeft className="size-4" />}
+                className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#07164D]"
+              >
+                Home
+              </NurseMotionButton>
             )
           }
         />
 
-        {viewRole === "NURSE" && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Workspace view"
-              className="surface-context inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] p-1"
-            >
-              {(
-                [
-                  { id: "NURSE", label: "Nurse Desk" },
-                  { id: "PATIENT", label: "Patient View" },
-                ] as const
-              ).map(roleTab => {
-                const active = viewRole === roleTab.id
-                return (
-                  <button
-                    key={roleTab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => onSetViewRole(roleTab.id)}
-                    className={cn(
-                      "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
-                      active
-                        ? "console-tab-active"
-                        : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
-                    )}
-                  >
-                    {roleTab.label}
-                  </button>
-                )
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-1">
-              <label htmlFor="f2-nurse-id-demo" className="text-xs font-bold text-[#07164D]/85">
-                Nurse ID (Demo)
-              </label>
-              <input
-                id="f2-nurse-id-demo"
-                type="text"
-                maxLength={24}
-                aria-label="Nurse ID (Demo)"
-                placeholder="RN-402"
-                value={nurseIdDemo}
-                onChange={e => onSetNurseIdDemo(e.target.value)}
-                className="min-h-10 w-28 bg-transparent text-sm font-semibold text-[#07164D] placeholder:text-[#07164D]/45 focus-visible:outline-[2px] focus-visible:outline-[#0E3AD9]"
+        {consoleTab === "EVALUATOR" ? (
+          <div className="space-y-6">
+            <div className="relative pb-3">
+              <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
+                Evaluator presets
+              </h1>
+              <span
+                aria-hidden="true"
+                className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
               />
             </div>
-          </div>
-        )}
 
-        {viewRole === "PATIENT" ? (
-          (() => {
-            const assignedTemplate =
-              handoffTemplate ??
-              SEED.templates.find(t => t.templateId === (handoffTemplateId ?? "morning_tablet")) ??
-              SEED.templates[0]
-            return (
-              <div className="space-y-6">
-                <div className="relative pb-3">
-                  <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
-                    Assigned discharge card
-                  </h1>
-                  <span
-                    aria-hidden="true"
-                    className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
-                  />
-                </div>
-
-                {notice && (
-                  <div
-                    role="status"
-                    className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#D97706] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#07164D]"
-                  >
-                    {notice}
-                  </div>
-                )}
-
-                <section
-                  aria-label="Assigned discharge card"
-                  className="surface-sheet divide-y divide-[#D8E2EF]"
-                >
-                  <div aria-hidden="true" className="h-[3px] bg-[#EEF4FF]">
-                    <div className="h-full w-24 bg-[#0E3AD9]" />
-                  </div>
-                  <div className="space-y-5 p-6 sm:p-8">
-                    {(caseContext.bedCaseLabel || caseContext.treatingDoctorDemo || caseContext.dischargeDate) && (
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-4 py-2.5 text-sm font-semibold text-[#07164D]">
-                        {caseContext.bedCaseLabel && <span>{caseContext.bedCaseLabel}</span>}
-                        {caseContext.treatingDoctorDemo && <span>{caseContext.treatingDoctorDemo}</span>}
-                        {caseContext.dischargeDate && (
-                          <span className="tabular-nums">Discharge: {caseContext.dischargeDate}</span>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-3">
-                      <TemplateIcon templateId={assignedTemplate.templateId} />
-                      <h2 className="text-2xl font-bold text-[#07164D]">{assignedTemplate.title}</h2>
-                    </div>
-
-                    <p lang="hi-IN" className="text-xl font-semibold leading-[1.45] text-[#07164D]">
-                      {assignedTemplate.order}
-                    </p>
-
-                    <dl className="grid grid-cols-1 gap-3 border-y border-[#D8E2EF] py-3 text-sm text-[#07164D] sm:grid-cols-3">
-                      <div>
-                        <dt className="font-semibold text-[#07164D]/80">Dose</dt>
-                        <dd className="font-bold">
-                          {assignedTemplate.customRegimen
-                            ? `${humanizeSummary(DOSE_SUMMARY_LABELS, assignedTemplate.expected.dose_qty)} · ${assignedTemplate.customRegimen.frequencyPerDay}× daily`
-                            : humanizeSummary(DOSE_SUMMARY_LABELS, assignedTemplate.expected.dose_qty)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-[#07164D]/80">Timing</dt>
-                        <dd className="font-bold">
-                          {humanizeSummary(TIMING_SUMMARY_LABELS, assignedTemplate.expected.timing_food)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-[#07164D]/80">Precaution</dt>
-                        <dd className="font-bold">
-                          {humanizeSummary(
-                            PRECAUTION_SUMMARY_LABELS,
-                            assignedTemplate.expected.prohibition_or_redflag
-                          )}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    <div className="pt-1">
-                      <NurseMotionButton
-                        type="button"
-                        onClick={() => onStartPatientHandoffRehearsal(assignedTemplate)}
-                        icon={<Mic className="size-4" />}
-                        className="primary-action min-h-12 rounded-[var(--control-radius)] px-6 font-bold"
-                      >
-                        Start teach-back
-                      </NurseMotionButton>
-                    </div>
-                  </div>
-                </section>
-              </div>
-            )
-          })()
-        ) : (
-          <>
-            {/* Page title & Ice Light mode switch */}
-            <div className="relative flex flex-wrap items-center justify-between gap-4 pb-3">
-              <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
-                Choose a discharge card
-              </h1>
-
-              <div
-                role="tablist"
-                aria-label="Rehearsal source"
-                className="surface-context inline-flex flex-wrap gap-1.5 rounded-[var(--control-radius)] border border-[#D8E2EF] p-1"
-              >
-                <NurseMotionButton
-                  type="button"
-                  variant={consoleTab === "LIVE" ? "default" : "ghost"}
-                  aria-pressed={consoleTab === "LIVE"}
-                  onClick={() => onSetTab("LIVE")}
-                  icon={<Mic className="size-4" />}
-                  className={cn(
-                    "min-h-12 rounded-[var(--control-radius)] px-4 font-semibold transition-colors duration-[140ms]",
-                    consoleTab === "LIVE"
-                      ? "console-tab-active"
-                      : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
-                  )}
-                >
-                  Live rehearsal
-                </NurseMotionButton>
-
-                <NurseMotionButton
-                  type="button"
-                  variant={consoleTab === "EVALUATOR" ? "default" : "ghost"}
-                  aria-pressed={consoleTab === "EVALUATOR"}
-                  onClick={() => onSetTab("EVALUATOR")}
-              icon={<FileCheck2 className="size-4" />}
-              className={cn(
-                "min-h-12 rounded-[var(--control-radius)] px-4 font-semibold transition-colors duration-[140ms]",
-                consoleTab === "EVALUATOR"
-                  ? "console-tab-active"
-                  : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
-              )}
-            >
-              Evaluator presets
-            </NurseMotionButton>
-          </div>
-
-          <span
-            aria-hidden="true"
-            className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
-          />
-        </div>
-
-        {(notice || doctorNotice) && (
-          <div
-            role="status"
-            className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#059669] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#07164D]"
-          >
-            {doctorNotice || notice}
-          </div>
-        )}
-
-        {consoleTab === "LIVE" ? (
-          <section aria-label="Sample discharge cards" className="surface-sheet divide-y divide-[#D8E2EF]">
-            <div aria-hidden="true" className="h-[3px] bg-[#EEF4FF]">
-              <div className="h-full w-24 bg-[#0E3AD9]" />
-            </div>
-
-            {SEED.templates.map(template => (
-              <article
-                key={template.templateId}
-                className="group grid grid-cols-1 items-center gap-3 bg-[#FFFFFF] px-4 py-3 transition-colors duration-[140ms] hover:bg-[#EEF4FF] sm:px-6 min-[960px]:grid-cols-[minmax(190px,1fr)_minmax(0,1.5fr)_minmax(180px,1fr)] min-[960px]:gap-x-4"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <TemplateIcon templateId={template.templateId} />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => onSelectTemplate(template)}
-                    className="h-auto min-h-12 justify-start p-0 text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-[#07164D] hover:bg-transparent hover:text-[#0E3AD9]"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <span>{template.title}</span>
-                      <ArrowRight
-                        aria-hidden="true"
-                        className="size-4 shrink-0 text-[#0E3AD9] transition-transform duration-[120ms] group-hover:translate-x-[2px]"
-                      />
-                    </span>
-                  </Button>
-                </div>
-
-                <p lang="hi-IN" className="min-w-0 nurse-body font-semibold text-[#07164D]">
-                  {template.order}
-                </p>
-
-                <dl className="min-w-0 divide-y divide-[#D8E2EF] border-t border-[#D8E2EF] text-xs text-[#07164D] min-[960px]:border-t-0">
-                  <div className="flex items-center justify-between gap-2 py-1">
-                    <dt className="font-semibold text-[#07164D]/85">Dose</dt>
-                    <dd className="text-right font-semibold text-[#07164D]">
-                      {humanizeSummary(DOSE_SUMMARY_LABELS, template.expected.dose_qty)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 py-1">
-                    <dt className="font-semibold text-[#07164D]/85">Timing</dt>
-                    <dd className="text-right font-semibold text-[#07164D]">
-                      {humanizeSummary(TIMING_SUMMARY_LABELS, template.expected.timing_food)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 py-1">
-                    <dt className="font-semibold text-[#07164D]/85">Precaution</dt>
-                    <dd className="text-right font-semibold text-[#07164D]">
-                      {humanizeSummary(PRECAUTION_SUMMARY_LABELS, template.expected.prohibition_or_redflag)}
-                    </dd>
-                  </div>
-                </dl>
-              </article>
-            ))}
-
-            {savedCustomCards.map(card => {
-              const customTemplate = resolveSavedCustomTemplate(card)
-              const orderConsistent = isCustomOrderConsistentWithProtocol(customTemplate)
-              return (
-                <article
-                  key={card.id}
-                  data-custom-card-row="true"
-                  className={cn(
-                    "group grid grid-cols-1 items-center gap-3 bg-[#FFFFFF] px-4 py-3 transition-colors duration-[140ms] sm:px-6 min-[960px]:grid-cols-[minmax(190px,1fr)_minmax(0,1.5fr)_minmax(180px,1fr)] min-[960px]:gap-x-4",
-                    orderConsistent && "hover:bg-[#EEF4FF]"
-                  )}
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <TemplateIcon templateId={customTemplate.templateId} />
-                    <div className="min-w-0 space-y-1">
-                      <span className="inline-flex items-center rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-2 py-0.5 font-[family-name:var(--font-evidence)] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#0E3AD9]">
-                        Custom
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={!orderConsistent}
-                        onClick={() => {
-                          if (!orderConsistent) return
-                          setSelectedCustomCardId(card.id)
-                          onSelectTemplate(customTemplate)
-                        }}
-                        className={cn(
-                          "h-auto min-h-12 w-full justify-start p-0 text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-[#07164D] hover:bg-transparent",
-                          orderConsistent ? "hover:text-[#0E3AD9]" : "disabled:opacity-65"
-                        )}
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <span>{customTemplate.title}</span>
-                          {orderConsistent && (
-                            <ArrowRight
-                              aria-hidden="true"
-                              className="size-4 shrink-0 text-[#0E3AD9] transition-transform duration-[120ms] group-hover:translate-x-[2px]"
-                            />
-                          )}
-                        </span>
-                      </Button>
-                      {!orderConsistent && (
-                        <p className="font-[family-name:var(--font-evidence)] text-xs font-semibold text-[#B91C1C]">
-                          {MISMATCHED_CARD_STATUS}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <p lang="hi-IN" className="min-w-0 nurse-body font-semibold text-[#07164D]">
-                    {customTemplate.order}
-                  </p>
-
-                  <div className="flex min-w-0 items-center justify-between gap-3 border-t border-[#D8E2EF] pt-2 min-[960px]:border-t-0 min-[960px]:pt-0">
-                    <dl className="min-w-0 flex-1 divide-y divide-[#D8E2EF] text-xs text-[#07164D]">
-                      <div className="flex items-center justify-between gap-2 py-1">
-                        <dt className="font-semibold text-[#07164D]/85">Dose</dt>
-                        <dd className="text-right font-semibold text-[#07164D]">
-                          {customTemplate.customRegimen
-                            ? `${humanizeSummary(DOSE_SUMMARY_LABELS, customTemplate.expected.dose_qty)} · ${customTemplate.customRegimen.frequencyPerDay}× daily`
-                            : humanizeSummary(DOSE_SUMMARY_LABELS, customTemplate.expected.dose_qty)}
-                        </dd>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 py-1">
-                        <dt className="font-semibold text-[#07164D]/85">Timing</dt>
-                        <dd className="text-right font-semibold text-[#07164D]">
-                          {humanizeSummary(TIMING_SUMMARY_LABELS, customTemplate.expected.timing_food)}
-                        </dd>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 py-1">
-                        <dt className="font-semibold text-[#07164D]/85">Precaution</dt>
-                        <dd className="text-right font-semibold text-[#07164D]">
-                          {humanizeSummary(
-                            PRECAUTION_SUMMARY_LABELS,
-                            customTemplate.expected.prohibition_or_redflag
-                          )}
-                        </dd>
-                      </div>
-                    </dl>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-label={`Remove custom card ${customTemplate.title}`}
-                      onClick={() => handleRemoveCustomCard(card.id)}
-                      className="min-h-12 min-w-12 shrink-0 border-[#D8E2EF] bg-[#FFFFFF] px-3 text-[#07164D] hover:bg-[#EEF4FF]"
-                    >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </Button>
-                  </div>
-                </article>
-              )
-            })}
-
-            <div className="surface-context space-y-2.5 px-4 py-3 sm:px-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm font-semibold text-[#07164D]">
-                  Need a different ward instruction?
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={savedCustomCards.length === 0}
-                    onClick={handleExportPack}
-                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                  >
-                    <Download className="size-3.5" aria-hidden="true" />
-                    <span>Export Pack (.json)</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => packFileInputRef.current?.click()}
-                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                  >
-                    <Upload className="size-3.5" aria-hidden="true" />
-                    <span>Import Pack (.json)</span>
-                  </Button>
-                  <input
-                    ref={packFileInputRef}
-                    type="file"
-                    accept=".json,application/json"
-                    aria-label="Import Ward Protocol Pack (.json)"
-                    onChange={e => void handleImportPackFile(e)}
-                    className="sr-only"
-                  />
-                  <NurseMotionButton
-                    buttonRef={customCardTriggerRef}
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setCustomDialogMode("custom")
-                      setCustomDialogOpen(true)
-                    }}
-                    icon={<Plus className="size-4" />}
-                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                  >
-                    Create custom ward card
-                  </NurseMotionButton>
-                </div>
-              </div>
-              {storageNotice && (
-                <p role="status" className="text-xs font-semibold text-[#07164D]/85">
-                  {storageNotice}
-                </p>
-              )}
-              {packFeedback && (
-                <p
-                  role={packFeedback.kind === "error" ? "alert" : "status"}
-                  className={cn(
-                    "text-xs font-semibold",
-                    packFeedback.kind === "error"
-                      ? "border-l-4 border-[#DC2626] bg-[#FFFFFF] px-3 py-1.5 text-[#07164D]"
-                      : "text-[#0E3AD9]"
-                  )}
-                >
-                  {packFeedback.text}
-                </p>
-              )}
-            </div>
-          </section>
-        ) : (
-          <div className="space-y-6">
             <section aria-label="Evaluator preset scenarios" className="surface-sheet divide-y divide-[#D8E2EF]">
               <div aria-hidden="true" className="h-[3px] bg-[#EEF4FF]">
                 <div className="h-full w-24 bg-[#0E3AD9]" />
@@ -807,12 +429,539 @@ export function Frame2Console({
 
             <WisprParserSandbox />
           </div>
-        )}
+        ) : viewRole === "PATIENT" ? (
+          assignedPatientTemplate ? (
+            <div className="space-y-6">
+              <div className="relative pb-3">
+                <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
+                  Assigned discharge card
+                </h1>
+                <span
+                  aria-hidden="true"
+                  className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
+                />
+              </div>
+
+              {notice && (
+                <div
+                  role="status"
+                  className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#D97706] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#07164D]"
+                >
+                  {notice}
+                </div>
+              )}
+
+              <section
+                aria-label="Assigned discharge card"
+                className="surface-sheet divide-y divide-[#D8E2EF]"
+              >
+                <div aria-hidden="true" className="h-[3px] bg-[#EEF4FF]">
+                  <div className="h-full w-24 bg-[#0E3AD9]" />
+                </div>
+                <div className="space-y-5 p-6 sm:p-8">
+                  {(caseContext.bedCaseLabel || caseContext.treatingDoctorDemo || caseContext.dischargeDate) && (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-4 py-2.5 text-sm font-semibold text-[#07164D]">
+                      {caseContext.bedCaseLabel && <span>{caseContext.bedCaseLabel}</span>}
+                      {caseContext.treatingDoctorDemo && <span>{caseContext.treatingDoctorDemo}</span>}
+                      {caseContext.dischargeDate && (
+                        <span className="tabular-nums">Discharge: {caseContext.dischargeDate}</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-3">
+                    <TemplateIcon templateId={assignedPatientTemplate.templateId} />
+                    <h2 className="text-2xl font-bold text-[#07164D]">{assignedPatientTemplate.title}</h2>
+                  </div>
+
+                  <p lang="hi-IN" className="text-xl font-semibold leading-[1.45] text-[#07164D]">
+                    {assignedPatientTemplate.order}
+                  </p>
+
+                  <dl className="grid grid-cols-1 gap-3 border-y border-[#D8E2EF] py-3 text-sm text-[#07164D] sm:grid-cols-3">
+                    <div>
+                      <dt className="font-semibold text-[#07164D]/80">Dose</dt>
+                      <dd className="font-bold">
+                        {assignedPatientTemplate.customRegimen
+                          ? `${humanizeSummary(DOSE_SUMMARY_LABELS, assignedPatientTemplate.expected.dose_qty)} · ${assignedPatientTemplate.customRegimen.frequencyPerDay}× daily`
+                          : humanizeSummary(DOSE_SUMMARY_LABELS, assignedPatientTemplate.expected.dose_qty)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-semibold text-[#07164D]/80">Timing</dt>
+                      <dd className="font-bold">
+                        {humanizeSummary(PATIENT_TIMING_SUMMARY_LABELS, assignedPatientTemplate.expected.timing_food)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-semibold text-[#07164D]/80">Precaution</dt>
+                      <dd className="font-bold">
+                        {humanizeSummary(
+                          PRECAUTION_SUMMARY_LABELS,
+                          assignedPatientTemplate.expected.prohibition_or_redflag
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="pt-1">
+                    <NurseMotionButton
+                      type="button"
+                      onClick={() => onStartPatientHandoffRehearsal(assignedPatientTemplate)}
+                      icon={<Mic className="size-4" />}
+                      className="primary-action min-h-12 rounded-[var(--control-radius)] px-6 font-bold"
+                    >
+                      Start teach-back
+                    </NurseMotionButton>
+                  </div>
+                </div>
+              </section>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="relative pb-3">
+                <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
+                  No ward case assigned
+                </h1>
+                <span
+                  aria-hidden="true"
+                  className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
+                />
+              </div>
+
+              <section
+                aria-label="Patient handoff required"
+                className="surface-sheet space-y-4 p-6 sm:p-8"
+              >
+                <p className="text-base font-semibold leading-[1.5] text-[#07164D]">
+                  Open Ward Cases from Nurse Desk and choose Hand to Patient to assign a discharge card before starting patient practice.
+                </p>
+                <NurseMotionButton
+                  type="button"
+                  onClick={() => onSetViewRole("NURSE")}
+                  className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                >
+                  Return to Nurse Desk
+                </NurseMotionButton>
+              </section>
+            </div>
+          )
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                role="tablist"
+                aria-label="Workspace view"
+                className="surface-context inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={staffTab === "doctor"}
+                  onClick={() => setStaffTab("doctor")}
+                  className={cn(
+                    "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
+                    staffTab === "doctor"
+                      ? "console-tab-active"
+                      : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
+                  )}
+                >
+                  Doctor
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-label="Nurse Desk"
+                  aria-selected={staffTab === "nurse"}
+                  onClick={() => setStaffTab("nurse")}
+                  className={cn(
+                    "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
+                    staffTab === "nurse"
+                      ? "console-tab-active"
+                      : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
+                  )}
+                >
+                  Nurse
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-label="Patient View"
+                  aria-selected={false}
+                  onClick={() => {
+                    setStaffTab("nurse")
+                    onSetViewRole("PATIENT")
+                  }}
+                  className="min-h-11 rounded-[var(--radius-inset)] bg-transparent px-3.5 py-2 text-sm font-semibold text-[#07164D] transition-colors duration-[140ms] hover:bg-[#FFFFFF] hover:text-[#07164D]"
+                >
+                  Patient
+                </button>
+              </div>
+            </div>
+
+            {staffTab === "doctor" ? (
+              <div className="space-y-6">
+                <div className="relative pb-3">
+                  <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
+                    Doctor order workspace
+                  </h1>
+                  <span
+                    aria-hidden="true"
+                    className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <NurseMotionButton
+                    buttonRef={doctorOrderTriggerRef}
+                    type="button"
+                    onClick={() => {
+                      setCustomDialogMode("doctor")
+                      setCustomDialogOpen(true)
+                    }}
+                    icon={<Stethoscope className="size-4" />}
+                    className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                  >
+                    Doctor Order (Wispr)
+                  </NurseMotionButton>
+                </div>
+
+                {storageNotice && (
+                  <p role="status" className="text-xs font-semibold text-[#07164D]/85">
+                    {storageNotice}
+                  </p>
+                )}
+
+                <section aria-label="Doctor Custom cards" className="surface-sheet divide-y divide-[#D8E2EF]">
+                  <div aria-hidden="true" className="h-[3px] bg-[#EEF4FF]">
+                    <div className="h-full w-24 bg-[#0E3AD9]" />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EEF4FF]/60 px-4 py-3 sm:px-6">
+                    <h2 className="text-base font-bold text-[#07164D]">Doctor Custom cards</h2>
+                    <NurseMotionButton
+                      buttonRef={customCardTriggerRef}
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setCustomDialogMode("custom")
+                        setCustomDialogOpen(true)
+                      }}
+                      icon={<Plus className="size-4" />}
+                      className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                    >
+                      Create custom ward card
+                    </NurseMotionButton>
+                  </div>
+
+                  {savedCustomCards.length === 0 ? (
+                    <p className="px-4 py-6 text-sm font-medium text-[#07164D]/80 sm:px-6">
+                      No custom ward cards created yet. Dictate a Doctor Order (Wispr) or create a custom ward card.
+                    </p>
+                  ) : (
+                    savedCustomCards.map(card => {
+                      const customTemplate = resolveSavedCustomTemplate(card)
+                      const orderConsistent = isCustomOrderConsistentWithProtocol(customTemplate)
+                      return (
+                        <article
+                          key={card.id}
+                          data-custom-card-row="true"
+                          className={cn(
+                            "group grid grid-cols-1 items-center gap-3 bg-[#FFFFFF] px-4 py-3 transition-colors duration-[140ms] sm:px-6 min-[960px]:grid-cols-[minmax(190px,1fr)_minmax(0,1.5fr)_minmax(200px,1fr)] min-[960px]:gap-x-4",
+                            orderConsistent && "hover:bg-[#EEF4FF]"
+                          )}
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <TemplateIcon templateId={customTemplate.templateId} />
+                            <div className="min-w-0 space-y-1">
+                              <span className="inline-flex items-center rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-2 py-0.5 font-[family-name:var(--font-evidence)] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#0E3AD9]">
+                                Custom
+                              </span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                disabled={!orderConsistent}
+                                onClick={() => {
+                                  if (!orderConsistent) return
+                                  setSelectedCustomCardId(card.id)
+                                  onSelectTemplate(customTemplate)
+                                }}
+                                className={cn(
+                                  "h-auto min-h-12 w-full justify-start p-0 text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-[#07164D] hover:bg-transparent",
+                                  orderConsistent ? "hover:text-[#0E3AD9]" : "disabled:opacity-65"
+                                )}
+                              >
+                                <span className="inline-flex items-center gap-2">
+                                  <span>{customTemplate.title}</span>
+                                  {orderConsistent && (
+                                    <ArrowRight
+                                      aria-hidden="true"
+                                      className="size-4 shrink-0 text-[#0E3AD9] transition-transform duration-[120ms] group-hover:translate-x-[2px]"
+                                    />
+                                  )}
+                                </span>
+                              </Button>
+                              {!orderConsistent && (
+                                <p className="font-[family-name:var(--font-evidence)] text-xs font-semibold text-[#B91C1C]">
+                                  {MISMATCHED_CARD_STATUS}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <p lang="hi-IN" className="min-w-0 nurse-body font-semibold text-[#07164D]">
+                            {customTemplate.order}
+                          </p>
+
+                          <div className="flex min-w-0 items-center justify-between gap-3 border-t border-[#D8E2EF] pt-2 min-[960px]:border-t-0 min-[960px]:pt-0">
+                            {renderTemplateSummary(customTemplate, TIMING_SUMMARY_LABELS)}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              aria-label={`Remove custom card ${customTemplate.title}`}
+                              onClick={() => handleRemoveCustomCard(card.id)}
+                              className="min-h-12 shrink-0 gap-1.5 border-[#D8E2EF] bg-[#FFFFFF] px-3 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                            >
+                              <Trash2 className="size-4" aria-hidden="true" />
+                              <span>Remove</span>
+                            </Button>
+                          </div>
+                        </article>
+                      )
+                    })
+                  )}
+                </section>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                <div className="relative pb-3">
+                  <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
+                    Choose a discharge card
+                  </h1>
+                  <span
+                    aria-hidden="true"
+                    className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <NurseMotionButton
+                    buttonRef={wardCasesTriggerRef}
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCasesOpen(true)}
+                    icon={<ClipboardList className="size-4" />}
+                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                  >
+                    {`Ward Cases (${wardCases.length})`}
+                  </NurseMotionButton>
+                  <NurseMotionButton
+                    buttonRef={receiptsTriggerRef}
+                    type="button"
+                    variant="outline"
+                    onClick={() => setReceiptsOpen(true)}
+                    icon={<Archive className="size-4" />}
+                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                  >
+                    Saved receipts
+                  </NurseMotionButton>
+
+                  <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3">
+                    <label htmlFor="f2-nurse-id-demo" className="text-xs font-bold text-[#07164D]/85">
+                      Nurse ID (Demo)
+                    </label>
+                    <input
+                      id="f2-nurse-id-demo"
+                      type="text"
+                      maxLength={24}
+                      aria-label="Nurse ID (Demo)"
+                      placeholder="RN-402"
+                      value={nurseIdDemo}
+                      onChange={e => onSetNurseIdDemo(e.target.value)}
+                      className="min-h-11 h-11 w-28 bg-transparent text-sm font-semibold text-[#07164D] placeholder:text-[#07164D]/45 focus-visible:outline-[2px] focus-visible:outline-[#0E3AD9]"
+                    />
+                  </div>
+                </div>
+
+                {(notice || doctorNotice) && (
+                  <div
+                    role="status"
+                    className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#059669] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#07164D]"
+                  >
+                    {doctorNotice || notice}
+                  </div>
+                )}
+
+                <section aria-label="Sample discharge cards" className="surface-sheet divide-y divide-[#D8E2EF]">
+                  <div aria-hidden="true" className="h-[3px] bg-[#EEF4FF]">
+                    <div className="h-full w-24 bg-[#0E3AD9]" />
+                  </div>
+
+                  {SEED.templates.map(template => (
+                    <article
+                      key={template.templateId}
+                      className="group grid grid-cols-1 items-center gap-3 bg-[#FFFFFF] px-4 py-3 transition-colors duration-[140ms] hover:bg-[#EEF4FF] sm:px-6 min-[960px]:grid-cols-[minmax(190px,1fr)_minmax(0,1.5fr)_minmax(180px,1fr)] min-[960px]:gap-x-4"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <TemplateIcon templateId={template.templateId} />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => onSelectTemplate(template)}
+                          className="h-auto min-h-12 justify-start p-0 text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-[#07164D] hover:bg-transparent hover:text-[#0E3AD9]"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <span>{template.title}</span>
+                            <ArrowRight
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-[#0E3AD9] transition-transform duration-[120ms] group-hover:translate-x-[2px]"
+                            />
+                          </span>
+                        </Button>
+                      </div>
+
+                      <p lang="hi-IN" className="min-w-0 nurse-body font-semibold text-[#07164D]">
+                        {template.order}
+                      </p>
+
+                      {renderTemplateSummary(template, TIMING_SUMMARY_LABELS)}
+                    </article>
+                  ))}
+
+                  {savedCustomCards.map(card => {
+                    const customTemplate = resolveSavedCustomTemplate(card)
+                    const orderConsistent = isCustomOrderConsistentWithProtocol(customTemplate)
+                    return (
+                      <article
+                        key={card.id}
+                        data-custom-card-row="true"
+                        className={cn(
+                          "group grid grid-cols-1 items-center gap-3 bg-[#FFFFFF] px-4 py-3 transition-colors duration-[140ms] sm:px-6 min-[960px]:grid-cols-[minmax(190px,1fr)_minmax(0,1.5fr)_minmax(180px,1fr)] min-[960px]:gap-x-4",
+                          orderConsistent && "hover:bg-[#EEF4FF]"
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <TemplateIcon templateId={customTemplate.templateId} />
+                          <div className="min-w-0 space-y-1">
+                            <span className="inline-flex items-center rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-2 py-0.5 font-[family-name:var(--font-evidence)] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#0E3AD9]">
+                              Custom
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              disabled={!orderConsistent}
+                              onClick={() => {
+                                if (!orderConsistent) return
+                                setSelectedCustomCardId(card.id)
+                                onSelectTemplate(customTemplate)
+                              }}
+                              className={cn(
+                                "h-auto min-h-12 w-full justify-start p-0 text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-[#07164D] hover:bg-transparent",
+                                orderConsistent ? "hover:text-[#0E3AD9]" : "disabled:opacity-65"
+                              )}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <span>{customTemplate.title}</span>
+                                {orderConsistent && (
+                                  <ArrowRight
+                                    aria-hidden="true"
+                                    className="size-4 shrink-0 text-[#0E3AD9] transition-transform duration-[120ms] group-hover:translate-x-[2px]"
+                                  />
+                                )}
+                              </span>
+                            </Button>
+                            {!orderConsistent && (
+                              <p className="font-[family-name:var(--font-evidence)] text-xs font-semibold text-[#B91C1C]">
+                                {MISMATCHED_CARD_STATUS}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <p lang="hi-IN" className="min-w-0 nurse-body font-semibold text-[#07164D]">
+                          {customTemplate.order}
+                        </p>
+
+                        {renderTemplateSummary(customTemplate, TIMING_SUMMARY_LABELS)}
+                      </article>
+                    )
+                  })}
+                </section>
+
+                <details className="surface-sheet border border-[#D8E2EF] bg-[#FFFFFF]">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-bold text-[#07164D] hover:bg-[#EEF4FF] sm:px-6 [&::-webkit-details-marker]:hidden">
+                    <span>Tools</span>
+                    <span className="text-xs font-semibold text-[#07164D]/75">
+                      Pack import/export &amp; dictionary
+                    </span>
+                  </summary>
+                  <div className="surface-context space-y-2.5 border-t border-[#D8E2EF] px-4 py-3 sm:px-6">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={savedCustomCards.length === 0}
+                        onClick={handleExportPack}
+                        className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                      >
+                        <Download className="size-3.5" aria-hidden="true" />
+                        <span>Export Pack (.json)</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => packFileInputRef.current?.click()}
+                        className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                      >
+                        <Upload className="size-3.5" aria-hidden="true" />
+                        <span>Import Pack (.json)</span>
+                      </Button>
+                      <input
+                        ref={packFileInputRef}
+                        type="file"
+                        accept=".json,application/json"
+                        aria-label="Import Ward Protocol Pack (.json)"
+                        onChange={e => void handleImportPackFile(e)}
+                        className="sr-only"
+                      />
+                      <NurseMotionButton
+                        buttonRef={dictTriggerRef}
+                        type="button"
+                        variant="outline"
+                        onClick={() => setDictOpen(true)}
+                        icon={<BookOpen className="size-4" />}
+                        className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                      >
+                        Export Wispr Flow 60-Word Medical Dictionary
+                      </NurseMotionButton>
+                    </div>
+                    {storageNotice && (
+                      <p role="status" className="text-xs font-semibold text-[#07164D]/85">
+                        {storageNotice}
+                      </p>
+                    )}
+                    {packFeedback && (
+                      <p
+                        role={packFeedback.kind === "error" ? "alert" : "status"}
+                        className={cn(
+                          "text-xs font-semibold",
+                          packFeedback.kind === "error"
+                            ? "border-l-4 border-[#DC2626] bg-[#FFFFFF] px-3 py-1.5 text-[#07164D]"
+                            : "text-[#0E3AD9]"
+                        )}
+                      >
+                        {packFeedback.text}
+                      </p>
+                    )}
+                  </div>
+                </details>
+              </div>
+            )}
           </>
         )}
       </div>
 
-      {viewRole === "NURSE" && (
+      {consoleTab === "LIVE" && viewRole === "NURSE" && (
         <>
           <WardCasesDialog
             open={casesOpen}
@@ -835,6 +984,8 @@ export function Frame2Console({
             onSelectReceipt={onOpenReceipt}
           />
 
+          <DictionaryDialog open={dictOpen} onOpenChange={handleDictOpenChange} />
+
           <CustomCardDialog
             open={customDialogOpen}
             initialMode={customDialogMode}
@@ -849,6 +1000,7 @@ export function Frame2Console({
             onWardCasesChanged={setWardCases}
             onOrderIssued={meta => {
               setDoctorNotice("Order issued to Nurse Desk — ready in Ward Cases.")
+              setStaffTab("nurse")
               if (!meta.persisted) {
                 setStorageNotice(STORAGE_UNAVAILABLE_NOTICE)
               }

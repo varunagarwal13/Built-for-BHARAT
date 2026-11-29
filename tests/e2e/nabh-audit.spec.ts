@@ -164,6 +164,7 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     await expect(page).toHaveURL(/\/receipt\/[0-9a-f]{32}$/)
 
     // Downloaded JSON exports exact chosen showMeStatus
+    await page.locator("summary", { hasText: "Tools / Exports" }).click()
     const [jsonDownload] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Download receipt", exact: true }).click(),
@@ -180,6 +181,7 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
     await page.getByRole("button", { name: "Saved receipts", exact: true }).click()
 
+    await page.getByRole("dialog").locator("summary", { hasText: "Tools / Exports" }).click()
     const exportCsvBtn = page.getByRole("button", { name: "Export Ward Audit (.csv)", exact: true })
     await expect(exportCsvBtn).toBeEnabled()
 
@@ -404,6 +406,7 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     await page.goto("http://localhost:3000/console")
     await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
 
+    await page.getByRole("tab", { name: "Doctor", exact: true }).click()
     await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
     await expect(
       page.getByText("Dictate directly into any field with Wispr Flow or type manually (non-PHI demo details only).")
@@ -427,7 +430,7 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     // F3 displays custom card title cleanly
     await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
     await expect(
-      page.getByRole("heading", { name: "Pantoprazole 40mg (Empty Stomach) v1", exact: true })
+      page.getByRole("heading", { name: "Pantoprazole 40mg (Empty Stomach)", exact: true })
     ).toBeVisible()
 
     // Return to F2 and reload to verify localStorage persistence across reload
@@ -442,7 +445,8 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     await expect(customRow).toBeVisible()
     await expect(customRow.getByText("Custom", { exact: true })).toBeVisible()
 
-    // Export Ward Protocol Pack (.json)
+    // Export Ward Protocol Pack (.json) from Nurse Tools
+    await page.locator("summary", { hasText: "Tools" }).click()
     const [packDownload] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Export Pack (.json)", exact: true }).click(),
@@ -494,12 +498,14 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     expect(pngBuf.readUInt32BE(16)).toBe(1080)
     expect(pngBuf.readUInt32BE(20)).toBe(1350)
 
-    // Return to F2, delete custom card, verify built-in 3 cards + Saved receipts remain intact, then test Import Pack
+    // Return to F2 -> Doctor owns Delete, Nurse keeps built-in 3 cards + Saved receipts + Import Pack
     await page.getByRole("button", { name: "New rehearsal", exact: true }).click()
     await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
 
+    await page.getByRole("tab", { name: "Doctor", exact: true }).click()
     await page.getByRole("button", { name: "Remove custom card Pantoprazole 40mg (Empty Stomach)", exact: true }).click()
     await expect(customRow).toHaveCount(0)
+    await page.getByRole("tab", { name: "Nurse Desk", exact: true }).click()
     await expect(page.getByRole("button", { name: "Morning tablet", exact: true })).toBeVisible()
     await expect(page.getByRole("button", { name: "Eye-drop card", exact: true })).toBeVisible()
     await expect(page.getByRole("button", { name: "Maternity discharge card", exact: true })).toBeVisible()
@@ -510,6 +516,7 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click()
 
     // Reject oversized (>256 KB) and non-JSON files before re-importing valid pack (verifies input reset)
+    await page.locator("summary", { hasText: "Tools" }).click()
     const importInput = page.getByLabel("Import Ward Protocol Pack (.json)", { exact: true })
     const badTxtPath = testInfo.outputPath("not-json.txt")
     fs.writeFileSync(badTxtPath, "plain text")
@@ -542,6 +549,7 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
 
     await page.goto("http://localhost:3000/console")
     await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+    await page.getByRole("tab", { name: "Doctor", exact: true }).click()
     await expect(page.getByText("Browser storage unavailable — kept for this session only.")).toBeVisible()
 
     await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
@@ -550,11 +558,12 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
 
     // Unmounts Frame2Console cleanly when entering F3
     await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
-    await expect(page.getByRole("heading", { name: "Session Fallback Med v1", exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Session Fallback Med", exact: true })).toBeVisible()
 
     // Remounts Frame2Console on F3 -> F2 and preserves session card + notice
     await page.getByRole("button", { name: "Choose another card", exact: true }).click()
     await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+    await page.locator("summary", { hasText: "Tools" }).click()
     await expect(page.getByText("Browser storage unavailable — kept for this session only.")).toBeVisible()
     await expect(
       page.locator('[data-custom-card-row="true"]', { hasText: "Session Fallback Med" })
@@ -622,6 +631,7 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     await approveBtn.click()
     await expect(page.locator('main[data-frame="F7"]')).toHaveAttribute("data-voice-state", "closed")
 
+    await page.locator("summary", { hasText: "Tools / Exports" }).click()
     const [jsonDownload] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Download receipt", exact: true }).click(),

@@ -242,11 +242,19 @@ test.describe("Final Release & Hackathon Compliance Audit", () => {
         ],
       })
 
-      // F1 Home audit + Wispr Flow 1-column headerless CSV verification
+      // F1 Home audit -> Nurse Tools Wispr Flow 1-column headerless CSV verification
       await page.goto("http://localhost:3000/")
       const startBtn = page.getByRole("button", { name: "Start teach-back", exact: true }).first()
       await assertFrameHealthy(page, 'main[data-frame="F1"]', startBtn)
 
+      await startBtn.click()
+      await assertFrameHealthy(
+        page,
+        'main[data-frame="F2"]',
+        page.getByRole("button", { name: "Morning tablet", exact: true })
+      )
+
+      await page.locator("summary", { hasText: "Tools" }).click()
       await page.getByRole("button", { name: "Export Wispr Flow 60-Word Medical Dictionary", exact: true }).click()
       const dictDialog = page.getByRole("dialog")
       await expect(dictDialog).toBeVisible()
@@ -268,20 +276,13 @@ test.describe("Final Release & Hackathon Compliance Audit", () => {
       }
       await dictDialog.getByRole("button", { name: "Close", exact: true }).click()
 
-      // F2 Console + WisprParserSandbox + CustomCardDialog audit
-      await startBtn.click()
+      // Re-enter Judge through F1 to verify WisprParserSandbox & ±3 negation lens
+      await page.getByRole("button", { name: "Home", exact: true }).click()
+      await page.getByRole("button", { name: "Try a Recorded Request", exact: true }).click()
       await assertFrameHealthy(
         page,
         'main[data-frame="F2"]',
-        page.getByRole("button", { name: "Live rehearsal", exact: true })
-      )
-
-      // Switch to Evaluator presets tab on F2 to verify WisprParserSandbox & ±3 negation lens
-      await page.getByRole("button", { name: "Evaluator presets", exact: true }).click()
-      await assertFrameHealthy(
-        page,
-        'main[data-frame="F2"]',
-        page.getByRole("button", { name: "Evaluator presets", exact: true })
+        page.getByRole("button", { name: "Full teach-back and scenario", exact: true })
       )
 
       const sandboxTextarea = page.locator("#wispr-sandbox-input")
@@ -295,8 +296,9 @@ test.describe("Final Release & Hackathon Compliance Audit", () => {
       await sandboxTextarea.fill("‘१ गोली खाने के बाद दिन में २ बार’")
       await expect(page.locator('[data-sandbox-timing="true"]')).toContainText("Parsed locally in")
 
-      // Return to Live rehearsal tab on F2 to create custom ward card
+      // Return to Nurse via Live rehearsal -> Doctor -> create custom ward card
       await page.getByRole("button", { name: "Live rehearsal", exact: true }).click()
+      await page.getByRole("tab", { name: "Doctor", exact: true }).click()
 
       // CustomCardDialog native focusable inputs with aria-label + Unicode Devanagari & smart quotes
       await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
@@ -325,6 +327,7 @@ test.describe("Final Release & Hackathon Compliance Audit", () => {
 
       // F3 Prepare audit
       await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
+      await page.locator("summary", { hasText: "Ward card details" }).click()
       await expect(page.getByText("After meal", { exact: false }).first()).toBeVisible()
       await expect(page.getByText("Morning on an empty stomach")).toHaveCount(0)
       await page.getByRole("radio", { name: "Elder Self", exact: true }).click()
@@ -392,13 +395,14 @@ test.describe("Final Release & Hackathon Compliance Audit", () => {
       expect(pngBuf.readUInt32BE(16)).toBe(1080)
       expect(pngBuf.readUInt32BE(20)).toBe(1350)
 
-      // Return to F2 -> Saved receipts dialog -> Export Ward Audit (.csv)
+      // Return to F2 -> Saved receipts dialog -> Tools / Exports -> Export Ward Audit (.csv)
       await page.getByRole("button", { name: "New rehearsal", exact: true }).click()
       await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
       await page.getByRole("button", { name: "Saved receipts", exact: true }).click()
       const receiptsDialog = page.getByRole("dialog")
       await expect(receiptsDialog).toBeVisible()
 
+      await receiptsDialog.locator("summary", { hasText: "Tools / Exports" }).click()
       const [csvDownload] = await Promise.all([
         page.waitForEvent("download"),
         receiptsDialog.getByRole("button", { name: "Export Ward Audit (.csv)", exact: true }).click(),

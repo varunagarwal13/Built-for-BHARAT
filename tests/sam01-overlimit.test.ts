@@ -89,6 +89,30 @@ describe("SAM-01 over-limit teach-back prefix-truncation fix", () => {
     })
     expect(boundary2000B.outcome).toBe("GREEN")
     expect(boundary2000B.scenario).toBe("PASS")
+
+    const exact2000CustomA = padToExactLength(customStageAPass, " sab", 2000)
+    expect(exact2000CustomA.length).toBe(2000)
+    const boundary2000CustomA = parseMedicalTeachBack({
+      templateId: "morning_tablet",
+      stage: "A",
+      raw: exact2000CustomA,
+      quality: "USABLE",
+      templateOverride: acCustomTemplate,
+    })
+    expect(boundary2000CustomA.outcome).toBe("READY")
+    expect(boundary2000CustomA.coreScore).toBe(3)
+
+    const exact2000CustomB = padToExactLength(stageBPass, " sab", 2000)
+    expect(exact2000CustomB.length).toBe(2000)
+    const boundary2000CustomB = parseMedicalTeachBack({
+      templateId: "morning_tablet",
+      stage: "B",
+      raw: exact2000CustomB,
+      quality: "USABLE",
+      templateOverride: acCustomTemplate,
+    })
+    expect(boundary2000CustomB.outcome).toBe("GREEN")
+    expect(boundary2000CustomB.scenario).toBe("PASS")
   })
 
   it("2. fails closed on 2,001-char and confirmed 2,066/2,059-char over-limit inputs across built-in and custom branches", () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { BookOpen, Mic, PlayCircle } from "lucide-react"
+import { Mic, PlayCircle } from "lucide-react"
 import {
   motion,
   useMotionTemplate,
@@ -10,7 +10,6 @@ import {
 } from "motion/react"
 import { buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { DictionaryDialog } from "./Dialogs"
 import { NurseMotionButton } from "./NurseMotionPrimitives"
 import { PhirHeroBasePrint, PhirHeroSamplePrint } from "./PhirPrintPlate"
 import { useReportShellFrame } from "./ShellContinuity"
@@ -151,9 +150,7 @@ export function Frame1Home({
 }) {
   useReportShellFrame("F1")
 
-  const [dictOpen, setDictOpen] = useState(false)
   const prefersReduced = useReducedMotion()
-  const dictTriggerRef = useRef<HTMLButtonElement | null>(null)
   const heroRef = useRef<HTMLElement | null>(null)
   const phirPlateRef = useRef<HTMLDivElement | null>(null)
 
@@ -317,13 +314,6 @@ export function Frame1Home({
     radius.set(HERO_REST_RADIUS)
   }
 
-  const handleDictOpenChange = (open: boolean) => {
-    setDictOpen(open)
-    if (!open) {
-      requestAnimationFrame(() => dictTriggerRef.current?.focus())
-    }
-  }
-
   return (
     <main data-frame="F1" data-voice-state="setup">
       {/* A. Cobalt Opening: responsive 7/5 content/art grid >=960px; single col + shallow crop below */}
@@ -347,7 +337,7 @@ export function Frame1Home({
         </header>
 
         <div className="relative mx-auto my-auto grid w-full max-w-[1344px] grid-cols-1 items-center gap-6 py-8 min-[960px]:grid-cols-12">
-          {/* Left 7 columns: headline, one sentence, three real actions */}
+          {/* Left 7 columns: headline, one sentence, sole primary CTA and separate secondary entry */}
           <div className="min-w-0 min-[960px]:col-span-7">
             <h1
               ref={headingRef}
@@ -364,8 +354,8 @@ export function Frame1Home({
               Say the discharge plan back in your own words, in Hindi or Hinglish.
             </p>
 
-            {/* Real interactive Hero buttons stay at z-30 so they remain crisp and clickable */}
-            <div className="relative z-30 mt-8 flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-center">
+            {/* Real interactive Hero buttons stay at z-30; primary and secondary sit on separate rows */}
+            <div className="relative z-30 mt-8 flex flex-col items-start gap-4">
               <NurseMotionButton
                 type="button"
                 onClick={onStartLive}
@@ -375,32 +365,21 @@ export function Frame1Home({
                 Start teach-back
               </NurseMotionButton>
 
-              <NurseMotionButton
-                type="button"
-                variant="outline"
-                onClick={onStartEvaluator}
-                icon={<PlayCircle className="size-4" />}
-                className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-[#0E3AD9] px-6 py-3 text-base font-semibold text-[#FFFFFF] hover:bg-[#07164D] hover:text-[#FFFFFF]"
-              >
-                Try a Recorded Request
-              </NurseMotionButton>
-            </div>
+              <div className="flex flex-col items-start gap-2">
+                <NurseMotionButton
+                  type="button"
+                  variant="outline"
+                  onClick={onStartEvaluator}
+                  icon={<PlayCircle className="size-4" />}
+                  className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-[#0E3AD9] px-6 py-3 text-base font-semibold text-[#FFFFFF] hover:bg-[#07164D] hover:text-[#FFFFFF]"
+                >
+                  Try a Recorded Request
+                </NurseMotionButton>
 
-            <p className="mt-3 text-[14px] text-[#FFFFFF]">
-              Scripted answers · no microphone needed.
-            </p>
-
-            <div className="relative z-30 mt-4">
-              <NurseMotionButton
-                buttonRef={dictTriggerRef}
-                type="button"
-                variant="ghost"
-                onClick={() => setDictOpen(true)}
-                icon={<BookOpen className="size-4" />}
-                className="min-h-12 -ml-2 bg-transparent px-2 text-left text-sm font-semibold text-[#FFFFFF] underline decoration-[#FFFFFF]/65 underline-offset-4 hover:bg-[#07164D] hover:text-[#FFFFFF]"
-              >
-                Export Wispr Flow 60-Word Medical Dictionary
-              </NurseMotionButton>
+                <p className="text-[14px] text-[#FFFFFF]">
+                  Scripted answers · no microphone needed.
+                </p>
+              </div>
             </div>
           </div>
 
@@ -475,7 +454,7 @@ export function Frame1Home({
                   </p>
 
                   {/* Invisible spacers matching exact rendered button geometry */}
-                  <div className="mt-8 flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap sm:items-center">
+                  <div className="mt-8 flex flex-col items-start gap-4">
                     <div
                       className={cn(
                         buttonVariants({ variant: "default" }),
@@ -488,34 +467,22 @@ export function Frame1Home({
                       </span>
                     </div>
 
-                    <div
-                      className={cn(
-                        buttonVariants({ variant: "outline" }),
-                        "pointer-events-none min-h-12 rounded-[var(--control-radius)] px-6 py-3 text-base font-semibold opacity-0"
-                      )}
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <PlayCircle className="size-4" />
-                        <span>Try a Recorded Request</span>
-                      </span>
-                    </div>
-                  </div>
+                    <div className="flex flex-col items-start gap-2">
+                      <div
+                        className={cn(
+                          buttonVariants({ variant: "outline" }),
+                          "pointer-events-none min-h-12 rounded-[var(--control-radius)] px-6 py-3 text-base font-semibold opacity-0"
+                        )}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <PlayCircle className="size-4" />
+                          <span>Try a Recorded Request</span>
+                        </span>
+                      </div>
 
-                  <p className="mt-3 text-[14px]" style={{ color: "#FFE066" }}>
-                    Scripted answers · no microphone needed.
-                  </p>
-
-                  <div className="mt-4">
-                    <div
-                      className={cn(
-                        buttonVariants({ variant: "ghost" }),
-                        "pointer-events-none min-h-12 -ml-2 px-2 text-left text-sm font-semibold opacity-0"
-                      )}
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <BookOpen className="size-4" />
-                        <span>Export Wispr Flow 60-Word Medical Dictionary</span>
-                      </span>
+                      <p className="text-[14px]" style={{ color: "#FFE066" }}>
+                        Scripted answers · no microphone needed.
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -682,29 +649,16 @@ export function Frame1Home({
       {/* E. Navy Close */}
       <footer className="overflow-hidden bg-[#07164D] px-[var(--surface-gutter)] pt-12 pb-8 text-[#FFFFFF] lg:pt-14">
         <div className="mx-auto w-full max-w-[1344px]">
-          <div className="flex flex-col items-start justify-between gap-6 pb-6 sm:flex-row sm:items-center">
-            <div>
-              <h2 className="font-[family-name:var(--font-editorial)] text-4xl font-normal italic leading-[1.1] text-[#FFFFFF] sm:text-5xl">
-                Before you go, say it your way.
-              </h2>
-              <div aria-hidden="true" className="mt-4 h-[1px] w-48 bg-[#FFFFFF]/45" />
-            </div>
-
-            <NurseMotionButton
-              type="button"
-              onClick={onStartLive}
-              icon={<Mic className="size-4" />}
-              className="elder-action min-h-12 shrink-0 rounded-[var(--control-radius)] px-7 py-3 text-base font-bold"
-            >
-              Start teach-back
-            </NurseMotionButton>
+          <div className="pb-6">
+            <h2 className="font-[family-name:var(--font-editorial)] text-4xl font-normal italic leading-[1.1] text-[#FFFFFF] sm:text-5xl">
+              Before you go, say it your way.
+            </h2>
+            <div aria-hidden="true" className="mt-4 h-[1px] w-48 bg-[#FFFFFF]/45" />
           </div>
 
           <SamajhAayaClosingMark />
         </div>
       </footer>
-
-      <DictionaryDialog open={dictOpen} onOpenChange={handleDictOpenChange} />
     </main>
   )
 }

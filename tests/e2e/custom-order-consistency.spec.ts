@@ -86,6 +86,7 @@ for (const vp of VIEWPORTS) {
       await expect(page.locator('main[data-frame="F2"]')).toBeVisible()
       await assertNoHorizontalOverflow(page)
 
+      await page.getByRole("tab", { name: "Doctor", exact: true }).click()
       await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
       const dialog = page.getByRole("dialog")
       await expect(dialog).toBeVisible()
@@ -131,9 +132,10 @@ for (const vp of VIEWPORTS) {
       await dialog.getByRole("button", { name: "Start with this card", exact: true }).click()
       await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
       await expect(
-        page.getByRole("heading", { name: "Evening Strip Demo v1", exact: true })
+        page.getByRole("heading", { name: "Evening Strip Demo", exact: true })
       ).toBeVisible()
       await expect(page.getByText(CANONICAL_MATERNITY_ORDER, { exact: true })).toBeVisible()
+      await page.locator("summary", { hasText: "Ward card details" }).click()
       await expect(page.getByText("One sample tablet", { exact: true })).toBeVisible()
       await expect(page.getByText("Night after food", { exact: true })).toBeVisible()
       await assertNoHorizontalOverflow(page)
@@ -155,6 +157,7 @@ for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await page.goto("http://localhost:3000/console")
       await expect(page.locator('main[data-frame="F2"]')).toBeVisible()
+      await page.locator("summary", { hasText: "Tools" }).click()
 
       const legacyPack = {
         schema: "samajh-ward-pack-v1",
@@ -211,6 +214,7 @@ for (const vp of VIEWPORTS) {
       ).toBeDisabled()
 
       // Export Pack (.json) remains available and keeps original non-rewritten wording
+      await page.locator("summary", { hasText: "Tools" }).click()
       const [download] = await Promise.all([
         page.waitForEvent("download"),
         page.getByRole("button", { name: /Export Pack \(\.json\)/i }).click(),
@@ -233,7 +237,7 @@ for (const vp of VIEWPORTS) {
         .getByRole("button", { name: "Legacy Valid Card", exact: true })
         .click()
       await expect(page.locator('main[data-frame="F3"]')).toBeVisible()
-      await expect(page.getByRole("heading", { name: "Legacy Valid Card v1", exact: true })).toBeVisible()
+      await expect(page.getByRole("heading", { name: "Legacy Valid Card", exact: true })).toBeVisible()
 
       expect(consoleErrors).toEqual([])
       expect(pageErrors).toEqual([])
@@ -255,6 +259,7 @@ for (const vp of VIEWPORTS) {
       ])
       await page.goto("http://localhost:3000/console")
 
+      await page.getByRole("tab", { name: "Doctor", exact: true }).click()
       await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
       await page.getByLabel("Route", { exact: true }).selectOption("TABLET")
       await page.getByLabel("Timing", { exact: true }).selectOption("AFTER_FOOD")
@@ -272,6 +277,7 @@ for (const vp of VIEWPORTS) {
           exact: true,
         })
       ).toBeVisible()
+      await page.locator("summary", { hasText: "Ward card details" }).click()
       await expect(
         page.getByText("1 tablet · After meal (PC) · 2× daily", { exact: true })
       ).toBeVisible()
@@ -316,6 +322,7 @@ for (const vp of VIEWPORTS) {
       ])
       await page.goto("http://localhost:3000/console")
 
+      await page.getByRole("tab", { name: "Doctor", exact: true }).click()
       await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
       await page.getByLabel("Route", { exact: true }).selectOption("TABLET")
       await page.getByLabel("Timing", { exact: true }).selectOption("BEDTIME")
@@ -328,6 +335,7 @@ for (const vp of VIEWPORTS) {
       await page.getByRole("button", { name: "Start with this card", exact: true }).click()
 
       await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
+      await page.locator("summary", { hasText: "Ward card details" }).click()
       await expect(page.getByText("1 tablet · At bedtime (HS) · 1× daily")).toBeVisible()
       await assertNoHorizontalOverflow(page)
 

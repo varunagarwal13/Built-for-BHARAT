@@ -66,6 +66,7 @@ test.describe("Custom Ward Regimen E2E (CustomCardDialog -> F3 sync -> F4/F5 NLU
     await page.goto("http://localhost:3000/console")
     await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
 
+    await page.getByRole("tab", { name: "Doctor", exact: true }).click()
     await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
 
     // Selecting INHALER auto-enables AHRQ Show-Me check
@@ -93,7 +94,8 @@ test.describe("Custom Ward Regimen E2E (CustomCardDialog -> F3 sync -> F4/F5 NLU
 
     // F3 must display custom regimen summary and NEVER morning_tablet empty-stomach text
     await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
-    await expect(page.getByRole("heading", { name: "Metformin 500mg v1", exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Metformin 500mg", exact: true })).toBeVisible()
+    await page.locator("summary", { hasText: "Ward card details" }).click()
     await expect(page.getByText("1 tablet · After meal (PC) · 2× daily")).toBeVisible()
     await expect(page.getByText("Morning on an empty stomach")).toHaveCount(0)
 
@@ -143,6 +145,7 @@ test.describe("Custom Ward Regimen E2E (CustomCardDialog -> F3 sync -> F4/F5 NLU
     await page.goto("http://localhost:3000/console")
     await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
 
+    await page.getByRole("tab", { name: "Doctor", exact: true }).click()
     await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
     await page.getByLabel("Timing", { exact: true }).selectOption("BEDTIME")
     await page.getByLabel("Frequency", { exact: true }).selectOption("1")
@@ -156,6 +159,7 @@ test.describe("Custom Ward Regimen E2E (CustomCardDialog -> F3 sync -> F4/F5 NLU
     await page.getByRole("button", { name: "Choose another card", exact: true }).click()
     await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
 
+    await page.locator("summary", { hasText: "Tools" }).click()
     const [packDownload] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("button", { name: /Export Pack \(\.json\)/i }).click(),

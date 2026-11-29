@@ -286,7 +286,7 @@ Implemented in [`src/domain/machine.ts`](../src/domain/machine.ts) with a single
 
 ## 3-Layer Indic NLU & Parameterized Regimen Engine
 
-Implemented purely and synchronously in [`src/domain/parser.ts`](../src/domain/parser.ts) (`parseMedicalTeachBack(input: ParseInput): ParseResult`, input clamped at `MAX_PARSER_INPUT_CHARS = 2000`, zero DOM/network/timer access):
+Implemented purely and synchronously in [`src/domain/parser.ts`](../src/domain/parser.ts) (`parseMedicalTeachBack(input: ParseInput): ParseResult`, input beyond `MAX_PARSER_INPUT_CHARS = 2000` UTF-16 code units fails closed without scoring an incomplete prefix, zero DOM/network/timer access):
 
 1. **Layer 1 & 2 (`normalizeIndicUtterance` / `foldIndicOrthography`):** Applies Unicode `NFC`, strips zero-width joiners (`\u200C`, `\u200D`), maps Devanagari digits `०–९` -> `0–9`, maps purna viram (`।`/`॥`) -> `.` and curly quotes (`‘’`/`“”`) -> ASCII `'`/`"`, removes nukta combining marks/mappings, folds chandrabindu (`\u0901`) -> anusvara (`\u0902`), folds `½` -> `0.5` / `¼` -> `0.25`, and applies whitelisted Hinglish/Devanagari gender-verb parity (`CANONICAL_TOKEN_MAP`) without mutating raw UTF-16 evidence spans.
 2. **Layer 3 (Clause Grammar & Clinical Safety Guards):** Evaluates `±3`-token clause negation scope (`resolveNegationAndScope`), flags double-negations/hedges/questions/reported speech/OR-disjunctions as `AMBIGUITY` (`AMBER`), catches overdose tuples (`dono ek saath`, `ek saath`, `double dose`, `ek hi baar mein`), and protects clinician-escalation boundaries (`isClinicianAddressClause`).

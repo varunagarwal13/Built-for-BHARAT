@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import { AlertTriangle, ArrowLeft, CheckSquare, LifeBuoy, Play, RotateCcw, Square } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CaseContext, DischargeType, FollowUp, ShowMeStatus } from "../domain/contracts"
@@ -21,9 +22,11 @@ const SHOW_ME_OPTIONS: readonly { value: Exclude<ShowMeStatus, "NOT_REQUIRED">; 
 export function Frame6Review({
   headingRef,
   state,
+  clinicianTakenOver = false,
   storageAvailable,
   storageError,
   isPlayingClip,
+  onClinicianTakeover,
   onPlayClip,
   onStopClip,
   onSetCheckedAnswers,
@@ -43,9 +46,11 @@ export function Frame6Review({
 }: {
   headingRef: React.RefObject<HTMLHeadingElement | null>
   state: RehearsalState
+  clinicianTakenOver?: boolean
   storageAvailable: boolean
   storageError: string | null
   isPlayingClip: boolean
+  onClinicianTakeover?: () => void
   onPlayClip: () => void
   onStopClip: () => void
   onSetCheckedAnswers: (checked: boolean) => void
@@ -67,9 +72,61 @@ export function Frame6Review({
   const template = state.template!
   const isCommitting = state.voiceState === "committing"
   const isAssisted = state.voiceState === "assisted_review" || state.mode === "ASSISTED"
+  const isJudge = state.mode === "EVALUATOR" || state.originMode === "EVALUATOR"
+  const awaitingPatientHandback = state.viewRole === "PATIENT" && !clinicianTakenOver
+  const wasAwaitingRef = useRef(awaitingPatientHandback)
   const sealCheck = canApproveAndSeal(state)
   const speakerVoiceLabel =
     state.speaker === "Caregiver Co-Verified" ? "Caregiver's voice" : "Elder's own voice"
+
+  useEffect(() => {
+    if (wasAwaitingRef.current && !awaitingPatientHandback) {
+      requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }))
+    }
+    wasAwaitingRef.current = awaitingPatientHandback
+  }, [awaitingPatientHandback, headingRef])
+
+  if (awaitingPatientHandback) {
+    return (
+      <main data-frame="F6" data-voice-state={state.voiceState} className="py-6 sm:py-8">
+        <div className="nurse-container space-y-6">
+          <ClinicalStepper activeStep={4} />
+
+          <div className="relative pb-2">
+            <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
+              Clinician review
+            </h1>
+            <span
+              aria-hidden="true"
+              className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
+            />
+          </div>
+
+          <section
+            aria-label="Hand device back to nurse"
+            className="surface-sheet space-y-5 p-6 sm:p-8"
+          >
+            <div
+              role="status"
+              className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#0E3AD9] bg-[#EEF4FF] px-4 py-3 text-sm font-semibold text-[#07164D]"
+            >
+              Clinician review — Please hand the device back to the nurse to verify and seal.
+            </div>
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onClinicianTakeover?.()}
+                className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+              >
+                Clinician Exit
+              </Button>
+            </div>
+          </section>
+        </div>
+      </main>
+    )
+  }
 
   return (
     <main data-frame="F6" data-voice-state={state.voiceState} className="py-6 sm:py-8">
@@ -238,6 +295,7 @@ export function Frame6Review({
                     template={template}
                     currentRevision={state.revision}
                     isAssisted={isAssisted}
+                    showTechnicalEvidence={isJudge}
                   />
                 ))
               )}
@@ -260,7 +318,7 @@ export function Frame6Review({
                   type="button"
                   variant="outline"
                   onClick={onRetryStorage}
-                  className="min-h-10 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#07164D]"
+                  className="min-h-11 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#07164D]"
                 >
                   Retry storage
                 </Button>
@@ -357,7 +415,7 @@ export function Frame6Review({
                               disabled={isCommitting}
                               onClick={() => onSetDischargeType(opt.value)}
                               className={cn(
-                                "rounded-[var(--radius-inset)] px-3 py-1.5 text-xs font-semibold transition-colors duration-[140ms]",
+                                "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-xs font-semibold transition-colors duration-[140ms]",
                                 selected
                                   ? "bg-[#0E3AD9] text-[#FFFFFF]"
                                   : "bg-[#FFFFFF] text-[#07164D] hover:bg-[#DCE9FC]"
@@ -405,7 +463,7 @@ export function Frame6Review({
                                   disabled={isCommitting}
                                   onClick={() => onSetShowMeStatus(opt.value)}
                                   className={cn(
-                                    "rounded-[var(--radius-inset)] px-3 py-1.5 text-xs font-semibold transition-colors duration-[140ms]",
+                                    "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-xs font-semibold transition-colors duration-[140ms]",
                                     selected
                                       ? "bg-[#0E3AD9] text-[#FFFFFF]"
                                       : "bg-[#FFFFFF] text-[#07164D] hover:bg-[#DCE9FC]"
@@ -429,9 +487,9 @@ export function Frame6Review({
 
                 <details className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] px-4 py-2">
                   <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-xs font-bold text-[#07164D]">
-                    <span>Ward case details (Optional · Non-PHI demo)</span>
+                    <span>Ward case details</span>
                     <span className="font-normal text-[#07164D]/75">
-                      {state.caseContext.bedCaseLabel || "Add unit/date details"}
+                      {state.caseContext.bedCaseLabel || "Optional · Non-PHI demo"}
                     </span>
                   </summary>
                   <div className="mt-3 grid grid-cols-1 gap-3 border-t border-[#D8E2EF] pt-3 sm:grid-cols-2">

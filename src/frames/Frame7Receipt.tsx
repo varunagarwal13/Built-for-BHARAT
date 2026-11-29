@@ -21,6 +21,7 @@ import { useReportShellFrame } from "./ShellContinuity"
 export function Frame7Receipt({
   headingRef,
   state,
+  clinicianTakenOver = false,
   isPlayingReminder,
   storageUnavailable = false,
   onPlayReminder,
@@ -31,6 +32,7 @@ export function Frame7Receipt({
 }: {
   headingRef: React.RefObject<HTMLHeadingElement | null>
   state: RehearsalState
+  clinicianTakenOver?: boolean
   isPlayingReminder: boolean
   storageUnavailable?: boolean
   onPlayReminder: () => void
@@ -62,6 +64,13 @@ export function Frame7Receipt({
 
   const record = state.sealedRecord!
   const payload = record.payload
+  const isPatient = state.viewRole === "PATIENT" && !clinicianTakenOver
+  const isJudge =
+    !isPatient &&
+    (state.mode === "EVALUATOR" ||
+      state.originMode === "EVALUATOR" ||
+      record.kind === "EVALUATOR_DEMO" ||
+      payload.presetId !== null)
   const verified = state.verificationStatus === "VERIFIED"
   const unsupported = state.verificationStatus === "UNSUPPORTED"
   const canExportCard = canExportFamilyCard(state.verificationStatus, record)
@@ -149,24 +158,36 @@ export function Frame7Receipt({
         <ClinicalStepper
           activeStep={4}
           actions={
-            <>
+            isPatient ? (
               <Button
                 type="button"
+                variant="ghost"
+                aria-label="Return to Nurse Desk"
                 onClick={onNewRehearsal}
-                className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#07164D]"
               >
-                New rehearsal
+                Clinician Exit
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onGoHome}
-                className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-              >
-                <Home className="size-4" aria-hidden="true" />
-                <span>Home</span>
-              </Button>
-            </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  onClick={onNewRehearsal}
+                  className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                >
+                  New rehearsal
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onGoHome}
+                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                >
+                  <Home className="size-4" aria-hidden="true" />
+                  <span>Home</span>
+                </Button>
+              </>
+            )
           }
         />
 
@@ -232,9 +253,11 @@ export function Frame7Receipt({
                 )}
               </div>
 
-              <span className="evidence text-xs font-semibold text-[#07164D]/85">
-                SCHEMA v{payload.schemaVersion}
-              </span>
+              {!isPatient && (
+                <span className="evidence text-xs font-semibold text-[#07164D]/85">
+                  SCHEMA v{payload.schemaVersion}
+                </span>
+              )}
             </div>
 
             <div className="relative pb-2">
@@ -252,13 +275,14 @@ export function Frame7Receipt({
                 role="alert"
                 className="border-l-4 border-[#DC2626] bg-[#EEF4FF] px-4 py-3 text-sm font-semibold text-[#07164D]"
               >
-                {state.verificationReason} — Download the original envelope below for inspection.
+                {state.verificationReason}
+                {!isPatient ? " — Download the original envelope below for inspection." : ""}
               </div>
             )}
           </header>
 
           <div className="space-y-6 p-6 sm:p-8">
-            <dl className="grid grid-cols-1 gap-4 text-xs text-[#07164D] sm:grid-cols-2">
+            <dl className="grid grid-cols-1 gap-4 text-xs text-[#07164D] sm:grid-cols-3">
               <div>
                 <dt className="font-semibold text-[#07164D]/85">Observed speaker</dt>
                 <dd className="mt-1 text-sm font-bold text-[#07164D]">{payload.speaker}</dd>
@@ -266,7 +290,7 @@ export function Frame7Receipt({
               <div>
                 <dt className="font-semibold text-[#07164D]/85">Template</dt>
                 <dd className="mt-1 text-sm font-bold text-[#07164D]">
-                  {payload.template.title} (v{payload.template.version})
+                  {isJudge ? `${payload.template.title} (v${payload.template.version})` : payload.template.title}
                 </dd>
               </div>
               <div>
@@ -275,51 +299,11 @@ export function Frame7Receipt({
                   {payload.createdAt}
                 </dd>
               </div>
-              <div>
-                <dt className="font-semibold text-[#07164D]/85">Session ID</dt>
-                <dd className="evidence mt-1 select-all text-xs font-semibold text-[#07164D]">
-                  {record.sessionId}
-                </dd>
-              </div>
             </dl>
 
-            {/* Full selectable canonical SHA-256 on White */}
-            <div className="border-y border-[#D8E2EF] py-4">
-              <div className="font-[family-name:var(--font-evidence)] text-xs font-semibold uppercase tracking-wider text-[#07164D]/85">
-                Canonical SHA-256 Digest
-              </div>
-              <p className="evidence mt-1.5 select-all text-xs font-normal leading-[1.6] text-[#07164D] sm:text-sm">
-                {record.sha256}
-              </p>
-            </div>
-
-            <p className="text-xs leading-[1.5] text-[#07164D]/85">
-              Payload integrity verified against local canonical SHA-256 digest only. Shared device without staff authentication or hardware key signing.
-            </p>
-
-            {/* Single Frost utility band for allowed exports & verification actions */}
-            <div className="space-y-3 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#F8FAFD] p-4 sm:p-5">
+            {/* Primary family card and reminder playback controls immediately below receipt summary */}
+            <div className="space-y-3 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#EEF4FF]/60 p-4 sm:p-5">
               <div className="flex flex-wrap gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onVerifyAgain}
-                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                >
-                  <RefreshCw className="size-4" aria-hidden="true" />
-                  <span>Verify again</span>
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleDownloadJson}
-                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                >
-                  <Download className="size-4" aria-hidden="true" />
-                  <span>Download receipt</span>
-                </Button>
-
                 {canExportCard && (
                   <>
                     <Button
@@ -345,40 +329,28 @@ export function Frame7Receipt({
                   </>
                 )}
 
-                {hasPlayableWav && (
-                  <>
-                    {isPlayingReminder ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={onStopReminder}
-                        className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                      >
-                        <Square className="size-4" aria-hidden="true" />
-                        <span>Stop playback</span>
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={onPlayReminder}
-                        className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                      >
-                        <Play className="size-4" aria-hidden="true" />
-                        <span>Play reminder</span>
-                      </Button>
-                    )}
+                {hasPlayableWav &&
+                  (isPlayingReminder ? (
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={handleDownloadWav}
+                      onClick={onStopReminder}
                       className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
                     >
-                      <Download className="size-4" aria-hidden="true" />
-                      <span>Download WAV</span>
+                      <Square className="size-4" aria-hidden="true" />
+                      <span>Stop playback</span>
                     </Button>
-                  </>
-                )}
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={onPlayReminder}
+                      className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                    >
+                      <Play className="size-4" aria-hidden="true" />
+                      <span>Play reminder</span>
+                    </Button>
+                  ))}
               </div>
 
               {storageUnavailable && (
@@ -400,9 +372,75 @@ export function Frame7Receipt({
                 </p>
               )}
             </div>
+
+            {!isPatient && (
+              <details className="rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#F8FAFD]">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-bold text-[#07164D] hover:bg-[#EEF4FF] sm:px-5 [&::-webkit-details-marker]:hidden">
+                  <span>Tools / Exports</span>
+                  <span className="text-xs font-semibold text-[#07164D]/75">
+                    Verify integrity, identifiers, JSON &amp; WAV
+                  </span>
+                </summary>
+                <div className="space-y-4 border-t border-[#D8E2EF] p-4 sm:p-5">
+                  <div>
+                    <div className="text-xs font-semibold text-[#07164D]/85">Session ID</div>
+                    <p className="evidence mt-1 select-all text-xs font-semibold text-[#07164D]">
+                      {record.sessionId}
+                    </p>
+                  </div>
+
+                  <div className="border-y border-[#D8E2EF] py-3">
+                    <div className="font-[family-name:var(--font-evidence)] text-xs font-semibold uppercase tracking-wider text-[#07164D]/85">
+                      Canonical SHA-256 Digest
+                    </div>
+                    <p className="evidence mt-1.5 select-all text-xs font-normal leading-[1.6] text-[#07164D] sm:text-sm">
+                      {record.sha256}
+                    </p>
+                  </div>
+
+                  <p className="text-xs leading-[1.5] text-[#07164D]/85">
+                    Payload integrity verified against local canonical SHA-256 digest only. Shared device without staff authentication or hardware key signing.
+                  </p>
+
+                  <div className="flex flex-wrap gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={onVerifyAgain}
+                      className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                    >
+                      <RefreshCw className="size-4" aria-hidden="true" />
+                      <span>Verify again</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleDownloadJson}
+                      className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                    >
+                      <Download className="size-4" aria-hidden="true" />
+                      <span>Download receipt</span>
+                    </Button>
+
+                    {hasPlayableWav && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleDownloadWav}
+                        className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                      >
+                        <Download className="size-4" aria-hidden="true" />
+                        <span>Download WAV</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </details>
+            )}
           </div>
 
-          {!unsupported && payload.turns.length > 0 && (
+          {!isPatient && !unsupported && payload.turns.length > 0 && (
             <section aria-label="Recorded turns" className="divide-y divide-[#D8E2EF] p-6 sm:p-8">
               {payload.turns.map(turn => (
                 <TurnEvidenceCard
@@ -414,6 +452,7 @@ export function Frame7Receipt({
                   receiptKind={record.kind}
                   isAssisted={record.kind === "ASSISTED_FOLLOWUP"}
                   isSealed={verified && record.kind !== "ASSISTED_FOLLOWUP"}
+                  showTechnicalEvidence={isJudge}
                 />
               ))}
             </section>
@@ -428,10 +467,10 @@ export function Frame7Receipt({
         >
           <DialogHeader>
             <DialogTitle className="text-xl font-bold text-[#07164D]">
-              Family WhatsApp Card (1080×1350 PNG)
+              Family card
             </DialogTitle>
             <DialogDescription className="text-sm text-[#07164D]/85">
-              {formatReceiptKindLabel(record.kind)} · Rendered offline from canonical receipt SHA-256 bytes without PHI or network calls.
+              Download this card to share it with your family.
             </DialogDescription>
           </DialogHeader>
 

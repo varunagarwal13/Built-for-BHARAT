@@ -146,6 +146,7 @@ export function LiveSlotDiff({
   stage,
   showTurn1VerifiedNote = true,
   isSealed = false,
+  showTechnicalEvidence = false,
 }: {
   template: Template
   result: ParseResult
@@ -153,6 +154,7 @@ export function LiveSlotDiff({
   stage: "A" | "B"
   showTurn1VerifiedNote?: boolean
   isSealed?: boolean
+  showTechnicalEvidence?: boolean
 }) {
   const isUnclear = result.outcome === "UNCLEAR"
   const scoreLabel = isUnclear
@@ -162,7 +164,9 @@ export function LiveSlotDiff({
         ? isSealed
           ? "Scenario passed"
           : "Scenario passed · review pending"
-        : `Scenario ${result.reason.toLowerCase().replace(/_/g, " ")}`
+        : showTechnicalEvidence
+          ? `Scenario ${result.reason.toLowerCase().replace(/_/g, " ")}`
+          : "Scenario needs follow-up"
       : result.outcome === "READY"
         ? "3 of 3 · scenario next"
         : `${result.coreScore ?? 0} of 3`
@@ -197,53 +201,57 @@ export function LiveSlotDiff({
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-3">
-                {result.actions.length > 0 ? (
-                  result.actions.map(action => {
-                    const isVeto = template.scenario.veto.includes(action)
-                    return (
-                      <span
-                        key={action}
-                        className={cn(
-                          "evidence inline-flex items-center gap-1.5 border-l-2 pl-2 text-xs font-semibold text-[#07164D]",
-                          isVeto ? "border-[#DC2626]" : "border-[#0E3AD9]"
-                        )}
-                      >
-                        {isVeto ? (
-                          <XCircle className="size-3.5 shrink-0 text-[#DC2626]" aria-hidden="true" />
-                        ) : (
-                          <CheckCircle2 className="size-3.5 shrink-0 text-[#0E3AD9]" aria-hidden="true" />
-                        )}
-                        <span>{action}</span>
-                      </span>
-                    )
-                  })
-                ) : (
-                  <span className="evidence text-xs text-[#07164D]/85">None detected</span>
-                )}
-              </div>
+              {showTechnicalEvidence && (
+                <>
+                  <div className="flex flex-wrap gap-3">
+                    {result.actions.length > 0 ? (
+                      result.actions.map(action => {
+                        const isVeto = template.scenario.veto.includes(action)
+                        return (
+                          <span
+                            key={action}
+                            className={cn(
+                              "evidence inline-flex items-center gap-1.5 border-l-2 pl-2 text-xs font-semibold text-[#07164D]",
+                              isVeto ? "border-[#DC2626]" : "border-[#0E3AD9]"
+                            )}
+                          >
+                            {isVeto ? (
+                              <XCircle className="size-3.5 shrink-0 text-[#DC2626]" aria-hidden="true" />
+                            ) : (
+                              <CheckCircle2 className="size-3.5 shrink-0 text-[#0E3AD9]" aria-hidden="true" />
+                            )}
+                            <span>{action}</span>
+                          </span>
+                        )
+                      })
+                    ) : (
+                      <span className="evidence text-xs text-[#07164D]/85">None detected</span>
+                    )}
+                  </div>
 
-              <div className="divide-y divide-[#D8E2EF] border-t border-[#D8E2EF] text-xs">
-                {template.scenario.requireGroups.map((group, idx) => {
-                  const satisfied = group.some(req => result.actions.includes(req))
-                  return (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between gap-3 py-2"
-                    >
-                      <span className="evidence font-semibold text-[#07164D]">{group.join(" | ")}</span>
-                      <span className="inline-flex items-center gap-1 font-semibold text-[#07164D]">
-                        {satisfied ? (
-                          <CheckCircle2 className="size-3.5 shrink-0 text-[#059669]" aria-hidden="true" />
-                        ) : (
-                          <CircleDashed className="size-3.5 shrink-0 text-[#D97706]" aria-hidden="true" />
-                        )}
-                        <span>{satisfied ? "Matched" : "Missing"}</span>
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
+                  <div className="divide-y divide-[#D8E2EF] border-t border-[#D8E2EF] text-xs">
+                    {template.scenario.requireGroups.map((group, idx) => {
+                      const satisfied = group.some(req => result.actions.includes(req))
+                      return (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-3 py-2"
+                        >
+                          <span className="evidence font-semibold text-[#07164D]">{group.join(" | ")}</span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#07164D]">
+                            {satisfied ? (
+                              <CheckCircle2 className="size-3.5 shrink-0 text-[#059669]" aria-hidden="true" />
+                            ) : (
+                              <CircleDashed className="size-3.5 shrink-0 text-[#D97706]" aria-hidden="true" />
+                            )}
+                            <span>{satisfied ? "Matched" : "Missing"}</span>
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -317,7 +325,11 @@ export function LiveSlotDiff({
                   {finding.evidence.length > 0 && (
                     <p className="evidence mt-1.5 text-xs font-normal text-[#07164D]/85">
                       {finding.evidence
-                        .map(ev => `“${sliceText(raw, ev)}” · ${ev.concept} (${ev.polarity})`)
+                        .map(ev =>
+                          showTechnicalEvidence
+                            ? `“${sliceText(raw, ev)}” · ${ev.concept} (${ev.polarity})`
+                            : `“${sliceText(raw, ev)}”`
+                        )
                         .join("   ")}
                     </p>
                   )}
@@ -535,6 +547,7 @@ export function TurnEvidenceCard({
   receiptKind,
   isAssisted,
   isSealed = false,
+  showTechnicalEvidence = false,
 }: {
   turn: Turn
   template: Template
@@ -543,6 +556,7 @@ export function TurnEvidenceCard({
   receiptKind?: ReceiptKind | null
   isAssisted?: boolean
   isSealed?: boolean
+  showTechnicalEvidence?: boolean
 }) {
   const isEarlier = turn.revision < currentRevision
 
@@ -578,25 +592,28 @@ export function TurnEvidenceCard({
         />
       </div>
 
-      {/* 2. Aligned slot findings + open negation context when needed for review */}
+      {/* 2. Aligned slot findings + politeness recap */}
       <LiveSlotDiff
         template={template}
         result={turn.result}
         raw={turn.input.raw}
         stage={turn.input.stage}
         isSealed={isSealed}
+        showTechnicalEvidence={showTechnicalEvidence}
       />
       <PolitenessMeter result={turn.result} raw={turn.input.raw} />
 
-      {/* 3. On-demand technical parser evidence strip */}
-      <ParserEvidenceStrip
-        template={template}
-        raw={turn.input.raw}
-        result={turn.result}
-        review={review}
-        receiptKind={receiptKind}
-        isAssisted={isAssisted}
-      />
+      {/* 3. On-demand technical parser evidence strip (Judge only) */}
+      {showTechnicalEvidence && (
+        <ParserEvidenceStrip
+          template={template}
+          raw={turn.input.raw}
+          result={turn.result}
+          review={review}
+          receiptKind={receiptKind}
+          isAssisted={isAssisted}
+        />
+      )}
     </article>
   )
 }

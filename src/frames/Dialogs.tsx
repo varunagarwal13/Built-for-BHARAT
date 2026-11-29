@@ -88,18 +88,18 @@ export function DictionaryDialog({
         </DialogHeader>
 
         <div className="flex flex-wrap gap-3">
-          <Button type="button" onClick={handleCsv} className="primary-action min-h-12 px-4 font-bold">
+          <Button type="button" onClick={handleWisprFlowImportCsv} className="primary-action min-h-12 px-4 font-bold">
             <Download className="size-4" aria-hidden="true" />
-            <span>Download CSV</span>
+            <span>Download Wispr Flow import CSV</span>
           </Button>
           <Button
             type="button"
             variant="outline"
-            onClick={handleWisprFlowImportCsv}
+            onClick={handleCsv}
             className="min-h-12 border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
           >
             <Download className="size-4" aria-hidden="true" />
-            <span>Download Wispr Flow import CSV</span>
+            <span>Download CSV</span>
           </Button>
           <Button
             type="button"
@@ -359,24 +359,33 @@ export function SavedReceiptsDialog({
           </ul>
         )}
 
-        <DialogFooter className="flex flex-wrap items-center justify-between gap-2 sm:justify-between">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={loading || records.length === 0}
-            onClick={() => {
-              const csv = buildWardShiftAuditCsv(records)
-              const dateTag = new Date().toISOString().slice(0, 10)
-              triggerBlobDownload(
-                new Blob([csv], { type: "text/csv;charset=utf-8" }),
-                `ward-shift-audit-${dateTag}.csv`
-              )
-            }}
-            className="min-h-12 border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-          >
-            <Download className="size-4" aria-hidden="true" />
-            <span>Export Ward Audit (.csv)</span>
-          </Button>
+        <details className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD]">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-bold text-[#07164D] hover:bg-[#EEF4FF] [&::-webkit-details-marker]:hidden">
+            <span>Tools / Exports</span>
+            <span className="font-semibold text-[#07164D]/75">Ward audit CSV</span>
+          </summary>
+          <div className="border-t border-[#D8E2EF] p-3.5">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading || records.length === 0}
+              onClick={() => {
+                const csv = buildWardShiftAuditCsv(records)
+                const dateTag = new Date().toISOString().slice(0, 10)
+                triggerBlobDownload(
+                  new Blob([csv], { type: "text/csv;charset=utf-8" }),
+                  `ward-shift-audit-${dateTag}.csv`
+                )
+              }}
+              className="min-h-12 border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+            >
+              <Download className="size-4" aria-hidden="true" />
+              <span>Export Ward Audit (.csv)</span>
+            </Button>
+          </div>
+        </details>
+
+        <DialogFooter className="flex flex-wrap items-center justify-end gap-2">
           <Button
             type="button"
             variant="outline"
@@ -492,11 +501,13 @@ export function NurseDetailsDialog({
   onOpenChange,
   template,
   turn,
+  showTechnicalEvidence = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   template: Template
   turn: Turn | null
+  showTechnicalEvidence?: boolean
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -526,9 +537,12 @@ export function NurseDetailsDialog({
               result={turn.result}
               raw={turn.input.raw}
               stage={turn.input.stage}
+              showTechnicalEvidence={showTechnicalEvidence}
             />
             <PolitenessMeter result={turn.result} raw={turn.input.raw} />
-            <ParserEvidenceStrip template={template} raw={turn.input.raw} result={turn.result} />
+            {showTechnicalEvidence && (
+              <ParserEvidenceStrip template={template} raw={turn.input.raw} result={turn.result} />
+            )}
           </div>
         ) : (
           <p className="text-sm text-[#07164D]/80">No turn submitted yet for this stage.</p>
@@ -877,6 +891,16 @@ export function WardCasesDialog({
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
+                      onClick={() => {
+                        onOpenChange(false)
+                        onHandToPatient(item)
+                      }}
+                      className="primary-action min-h-11 px-3.5 text-xs font-bold"
+                    >
+                      Hand to Patient
+                    </Button>
+                    <Button
+                      type="button"
                       variant="outline"
                       onClick={() => {
                         onOpenChange(false)
@@ -885,16 +909,6 @@ export function WardCasesDialog({
                       className="min-h-11 border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
                     >
                       Start (Nurse)
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        onOpenChange(false)
-                        onHandToPatient(item)
-                      }}
-                      className="primary-action min-h-11 px-3.5 text-xs font-bold"
-                    >
-                      Hand to Patient
                     </Button>
                     <Button
                       type="button"

@@ -10,16 +10,32 @@ import { ClinicalStepper } from "./ClinicalStepper"
 import { NurseMotionButton } from "./NurseMotionPrimitives"
 import { useReportShellFrame } from "./ShellContinuity"
 
-function getStageAChecklistRows(template: Template): Array<{ label: string; summary: string }> {
+function getStageAChecklistRows(
+  template: Template,
+  plainLanguage: boolean
+): Array<{ label: string; summary: string }> {
   if (template.customRegimen) {
     const r = template.customRegimen
     const unitLabel = r.route === "DROPS" ? "drop" : r.route === "INHALER" ? "puff" : "tablet"
     const timingLabel =
       r.timing === "AFTER_FOOD"
-        ? "After meal (PC)"
+        ? plainLanguage
+          ? "After meal"
+          : "After meal (PC)"
         : r.timing === "BEDTIME"
-          ? "At bedtime (HS)"
-          : "Before meal (AC) / empty stomach"
+          ? plainLanguage
+            ? "At bedtime"
+            : "At bedtime (HS)"
+          : plainLanguage
+            ? "Before meal / empty stomach"
+            : "Before meal (AC) / empty stomach"
+    if (plainLanguage) {
+      return [
+        { label: "Dose", summary: `${r.doseUnits} ${unitLabel} · ${r.frequencyPerDay}× daily` },
+        { label: "Timing", summary: timingLabel },
+        { label: "Precaution", summary: "No extra or double dose" },
+      ]
+    }
     return [
       { label: "Regimen", summary: formatCustomRegimenSummary(r) },
       { label: "Dose & Frequency", summary: `${r.doseUnits} ${unitLabel} · ${r.frequencyPerDay}× daily` },
@@ -94,19 +110,25 @@ export function Frame3Prepare({
 
   const template = state.template!
   const isLive = state.mode === "LIVE"
+  const isPatient = state.viewRole === "PATIENT"
+  const isJudge = state.mode === "EVALUATOR" || state.originMode === "EVALUATOR"
   const hardwareOk = !isLive || (capabilities.secureContext && capabilities.speechRecognition)
   const canStart =
     state.speaker !== null && (!isLive || (state.speechConsent && hardwareOk))
 
   const hardwareReason = isLive
-    ? !capabilities.secureContext
-      ? "Live browser speech requires a secure HTTPS or localhost context. Use Evaluator presets or Nurse help."
-      : !capabilities.speechRecognition
-        ? "Web Speech recognition is unavailable in this browser. Use Evaluator presets or Nurse help."
+    ? !isJudge
+      ? !capabilities.secureContext || !capabilities.speechRecognition
+        ? "Speech is unavailable in this browser. Ask the nurse to help."
         : null
+      : !capabilities.secureContext
+        ? "Live browser speech requires a secure HTTPS or localhost context. Use Evaluator presets or Nurse help."
+        : !capabilities.speechRecognition
+          ? "Web Speech recognition is unavailable in this browser. Use Evaluator presets or Nurse help."
+          : null
     : null
 
-  const checklistRows = getStageAChecklistRows(template)
+  const checklistRows = getStageAChecklistRows(template, isPatient)
 
   return (
     <main data-frame="F3" data-voice-state="setup" className="py-6 sm:py-8">
@@ -114,15 +136,27 @@ export function Frame3Prepare({
         <ClinicalStepper
           activeStep={2}
           actions={
-            <NurseMotionButton
-              type="button"
-              variant="outline"
-              onClick={onChooseAnotherCard}
-              icon={<ArrowLeft className="size-4" />}
-              className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-            >
-              Choose another card
-            </NurseMotionButton>
+            isPatient ? (
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label="Return to Nurse Desk"
+                onClick={onChooseAnotherCard}
+                className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#07164D]"
+              >
+                Clinician Exit
+              </Button>
+            ) : (
+              <NurseMotionButton
+                type="button"
+                variant="outline"
+                onClick={onChooseAnotherCard}
+                icon={<ArrowLeft className="size-4" />}
+                className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+              >
+                Choose another card
+              </NurseMotionButton>
+            )
           }
         />
 
@@ -136,7 +170,7 @@ export function Frame3Prepare({
           />
         </div>
 
-        {/* Single 16px shared-shadow sheet: Ice Light context (.42fr) + White decision (.58fr) */}
+        {/* Single 16px shared-shadow sheet: Ice Light order first, then setup actions, then Nurse-only Ward card details */}
         <section
           aria-label="Sample order and respondent setup"
           className="surface-sheet"
@@ -151,10 +185,15 @@ export function Frame3Prepare({
               <div className="space-y-1 border-b border-[#D8E2EF] pb-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-xl font-bold text-[#07164D]">
-                    {template.title}{" "}
-                    <span className="font-[family-name:var(--font-evidence)] text-xs font-semibold text-[#07164D]/85">
-                      v{template.version}
-                    </span>
+                    {template.title}
+                    {isJudge && (
+                      <>
+                        {" "}
+                        <span className="font-[family-name:var(--font-evidence)] text-xs font-semibold text-[#07164D]/85">
+                          v{template.version}
+                        </span>
+                      </>
+                    )}
                   </h2>
                   <span className="font-[family-name:var(--font-evidence)] text-xs font-semibold text-[#0E3AD9]">
                     {isLive ? "Live rehearsal" : "Scripted demo"}
@@ -166,21 +205,25 @@ export function Frame3Prepare({
                 {template.order}
               </p>
 
-              <dl className="divide-y divide-[#D8E2EF] border-y border-[#D8E2EF]">
-                {checklistRows.map(row => (
-                  <div key={row.label} className="py-2.5 text-sm">
-                    <dt className="font-bold text-[#07164D]">{row.label}</dt>
-                    <dd className="mt-0.5 text-[#07164D]/85">{row.summary}</dd>
-                  </div>
-                ))}
-              </dl>
+              {(isPatient || isJudge) && (
+                <dl className="divide-y divide-[#D8E2EF] border-y border-[#D8E2EF]">
+                  {checklistRows.map(row => (
+                    <div key={row.label} className="py-2.5 text-sm">
+                      <dt className="font-bold text-[#07164D]">{row.label}</dt>
+                      <dd className="mt-0.5 text-[#07164D]/85">{row.summary}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
 
-              <div className="border-l-[3px] border-[#0E3AD9] pl-3 text-sm text-[#07164D]">
-                <p className="font-bold">Bedside Tip</p>
-                <p className="mt-0.5 text-[#07164D]/85">
-                  Read the order aloud once, then hand the high-contrast screen to the speaker.
-                </p>
-              </div>
+              {isJudge && (
+                <div className="border-l-[3px] border-[#0E3AD9] pl-3 text-sm text-[#07164D]">
+                  <p className="font-bold">Bedside Tip</p>
+                  <p className="mt-0.5 text-[#07164D]/85">
+                    Read the order aloud once, then hand the high-contrast screen to the speaker.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* White Decision Form (24px desktop, 16px mobile) */}
@@ -330,6 +373,33 @@ export function Frame3Prepare({
                   <span>Nurse help</span>
                 </Button>
               </div>
+
+              {!isPatient && !isJudge && (
+                <details className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD]">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-bold text-[#07164D] hover:bg-[#EEF4FF] [&::-webkit-details-marker]:hidden">
+                    <span>Ward card details</span>
+                    <span className="font-semibold text-[#07164D]/75">
+                      Protocol abbreviations &amp; reminder
+                    </span>
+                  </summary>
+                  <div className="space-y-4 border-t border-[#D8E2EF] p-3.5">
+                    <dl className="divide-y divide-[#D8E2EF] border-y border-[#D8E2EF]">
+                      {checklistRows.map(row => (
+                        <div key={row.label} className="py-2.5 text-sm">
+                          <dt className="font-bold text-[#07164D]">{row.label}</dt>
+                          <dd className="mt-0.5 text-[#07164D]/85">{row.summary}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <div className="border-l-[3px] border-[#0E3AD9] pl-3 text-sm text-[#07164D]">
+                      <p className="font-bold">Bedside Tip</p>
+                      <p className="mt-0.5 text-[#07164D]/85">
+                        Read the order aloud once, then hand the high-contrast screen to the speaker.
+                      </p>
+                    </div>
+                  </div>
+                </details>
+              )}
             </div>
           </div>
         </section>

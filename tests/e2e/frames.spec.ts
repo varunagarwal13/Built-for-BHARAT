@@ -41,6 +41,7 @@ for (const width of [375, 1440]) {
     await frame("F7", "closed")
     await expect(page).toHaveURL(/\/receipt\/[0-9a-f]{32}$/)
     await expect(page.getByText("Scripted demo", { exact: true }).first()).toBeVisible()
+    await page.locator("summary", { hasText: "Tools / Exports" }).click()
     await expect(button("Download WAV")).toHaveCount(0)
     await button("Verify again").click()
     await expect(page.getByText("Integrity checked", { exact: true }).first()).toBeVisible()

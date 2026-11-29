@@ -97,6 +97,7 @@ test.describe("3-Actor Relay: Doctor Order (Wispr) -> Nurse Desk -> Isolated Pat
       await assertNoOverflow(page, "F2-NurseDesk", vp.name)
 
       // 1. Doctor Order (Wispr) autofill + fallbacks
+      await page.getByRole("tab", { name: "Doctor", exact: true }).click()
       await page.getByRole("button", { name: "Doctor Order (Wispr)", exact: true }).click()
       const dialog = page.getByRole("dialog", { name: /Doctor Order \(Wispr\)/i })
       await expect(dialog).toBeVisible()
@@ -168,15 +169,31 @@ test.describe("3-Actor Relay: Doctor Order (Wispr) -> Nurse Desk -> Isolated Pat
       await expect(page.getByText("Bed 14", { exact: true })).toBeVisible()
       await assertNoOverflow(page, "F2-PatientView", vp.name)
 
-      // Test Clinician Exit returns cleanly to Nurse Desk
+      // Test Clinician Exit returns cleanly to Nurse Desk (and Doctor Order stays in Doctor tab only)
       await clinicianExitBtn.click()
       await expect(page.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveAttribute(
         "aria-selected",
         "true"
       )
+      await expect(page.getByRole("button", { name: "Doctor Order (Wispr)", exact: true })).toHaveCount(0)
+      await page.getByRole("tab", { name: "Doctor", exact: true }).click()
       await expect(page.getByRole("button", { name: "Doctor Order (Wispr)", exact: true })).toBeVisible()
+      await page.getByRole("tab", { name: "Nurse Desk", exact: true }).click()
 
-      // Hand back to Patient View -> enter F3 -> F4 -> F5 verifying checklist & isolation
+      // Nurse Start checks canonical phrase inside Ward card details, then returns and hands to Patient
+      await page.getByRole("button", { name: "Ward Cases (4)", exact: true }).click()
+      await expect(page.getByRole("dialog", { name: "Ward Cases (Demo)" })).toBeVisible()
+      await page
+        .getByRole("dialog", { name: "Ward Cases (Demo)" })
+        .locator("li", { hasText: "Metformin 500mg" })
+        .getByRole("button", { name: "Start (Nurse)", exact: true })
+        .click()
+      await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
+      await page.locator("summary", { hasText: "Ward card details" }).click()
+      await expect(page.getByText("1 tablet · After meal (PC) · 2× daily", { exact: true })).toBeVisible()
+      await page.getByRole("button", { name: "Choose another card", exact: true }).click()
+
+      // Hand back to Patient View -> enter F3 -> F4 -> F5 verifying plain-language timing & isolation
       await page.getByRole("button", { name: "Ward Cases (4)", exact: true }).click()
       await expect(page.getByRole("dialog", { name: "Ward Cases (Demo)" })).toBeVisible()
       await page
@@ -184,10 +201,14 @@ test.describe("3-Actor Relay: Doctor Order (Wispr) -> Nurse Desk -> Isolated Pat
         .locator("li", { hasText: "Metformin 500mg" })
         .getByRole("button", { name: "Hand to Patient", exact: true })
         .click()
+      await expect(page.getByText("After meal", { exact: true })).toBeVisible()
 
       await page.getByRole("button", { name: "Start teach-back", exact: true }).click()
       await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
-      await expect(page.getByText("1 tablet · After meal (PC) · 2× daily", { exact: true })).toBeVisible()
+      await expect(page.getByText("After meal", { exact: true })).toBeVisible()
+      await expect(page.getByText("After meal (PC)", { exact: false })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Choose another card", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Return to Nurse Desk", exact: true })).toBeVisible()
       await assertNoOverflow(page, "F3-CustomRegimen", vp.name)
 
       await page.getByRole("radio", { name: "Elder Self", exact: true }).click()
@@ -196,6 +217,8 @@ test.describe("3-Actor Relay: Doctor Order (Wispr) -> Nurse Desk -> Isolated Pat
 
       await expect(page.locator('main[data-frame="F4"]')).toHaveAttribute("data-voice-state", "a_ready")
       await expect(page.getByRole("button", { name: "Choose another card", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Home", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Return to Nurse Desk", exact: true })).toBeVisible()
       await page.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
       await expect(
         page.getByText("1 goli khane ke baad din mein 2 baar. Purani goli band karunga.")
@@ -207,6 +230,7 @@ test.describe("3-Actor Relay: Doctor Order (Wispr) -> Nurse Desk -> Isolated Pat
       // Verify "Choose another card" is ALSO hidden on F5 in Patient View, then complete Stage B -> F6 -> F7 -> New rehearsal
       await expect(page.locator('main[data-frame="F5"]')).toHaveAttribute("data-voice-state", "b_ready")
       await expect(page.getByRole("button", { name: "Choose another card", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Return to Nurse Desk", exact: true })).toBeVisible()
       await assertNoOverflow(page, "F5-PatientView", vp.name)
 
       await page.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
@@ -219,15 +243,20 @@ test.describe("3-Actor Relay: Doctor Order (Wispr) -> Nurse Desk -> Isolated Pat
       await page.getByRole("button", { name: "Decline recording", exact: true }).click()
 
       await expect(page.locator('main[data-frame="F6"]')).toHaveAttribute("data-voice-state", "nurse_review")
+      await expect(page.getByRole("button", { name: "Approve & Seal", exact: true })).toHaveCount(0)
+      await page.getByRole("button", { name: "Clinician Exit", exact: true }).click()
+      await expect(page.getByRole("heading", { name: "Review before sealing", exact: true })).toBeFocused()
       await page.getByRole("checkbox", { name: "I checked the answers", exact: true }).check()
       await page.getByRole("button", { name: "Approve & Seal", exact: true }).click()
       await expect(page.locator('main[data-frame="F7"]')).toHaveAttribute("data-voice-state", "closed")
 
-      // 4. Return to Nurse Desk -> delete Metformin 500mg custom card -> verify deleted-card fallback
+      // 4. Return to Nurse Desk -> enter Doctor Custom cards for Remove -> return to Nurse for deleted-card fallback
       await page.getByRole("button", { name: "New rehearsal", exact: true }).click()
       await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
 
+      await page.getByRole("tab", { name: "Doctor", exact: true }).click()
       await page.getByRole("button", { name: "Remove custom card Metformin 500mg", exact: true }).click()
+      await page.getByRole("tab", { name: "Nurse Desk", exact: true }).click()
       await page.getByRole("button", { name: "Ward Cases (4)", exact: true }).click()
       const casesAfterDelete = page.getByRole("dialog", { name: "Ward Cases (Demo)" })
       await expect(casesAfterDelete).toBeVisible()

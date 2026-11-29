@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Check, LifeBuoy, Mic, Play, RotateCcw, Square, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MAX_REPAIR_CYCLES, type RehearsalState } from "../domain/machine"
@@ -22,6 +22,7 @@ export function Frame5Scenario({
   onStartListening,
   onPauseListening,
   onFinishSpeech,
+  onSubmitManualTranscript,
   onRunSample,
   onSkipSampleAudio,
   onStartRepair,
@@ -53,6 +54,7 @@ export function Frame5Scenario({
   onStartListening: (append: boolean) => void
   onPauseListening: () => void
   onFinishSpeech: () => void
+  onSubmitManualTranscript?: (raw: string) => void
   onRunSample: () => void
   onSkipSampleAudio: () => void
   onStartRepair: () => void
@@ -72,14 +74,30 @@ export function Frame5Scenario({
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [omitOpen, setOmitOpen] = useState(false)
+  const [fallbackDraft, setFallbackDraft] = useState("")
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null)
   const omitTriggerRef = useRef<HTMLButtonElement | null>(null)
   useReportShellFrame("F5")
 
   const template = state.template!
+  const isPatient = state.viewRole === "PATIENT"
+  const isJudge = state.mode === "EVALUATOR" || state.originMode === "EVALUATOR"
   const lastTurn = [...state.turns].reverse().find(t => t.input.stage === "B") ?? null
   const combinedLiveFinals = [state.pausedSegments.join(" "), liveFinals].filter(Boolean).join(" ").trim()
   const hasAnyLiveInput = combinedLiveFinals.length > 0 || state.voiceState === "b_listening"
+
+  useEffect(() => {
+    if (state.captureError) {
+      setFallbackDraft(prev => {
+        if (combinedLiveFinals.length > 0 && (!prev.trim() || combinedLiveFinals.startsWith(prev.trim()))) {
+          return combinedLiveFinals
+        }
+        return prev || combinedLiveFinals
+      })
+    } else if (state.pausedSegments.length === 0 && !liveFinals) {
+      setFallbackDraft("")
+    }
+  }, [state.captureError, combinedLiveFinals, state.pausedSegments.length, liveFinals])
 
   const speakerVoiceLabel =
     state.speaker === "Caregiver Co-Verified" ? "Caregiver's voice" : "Elder's own voice"
@@ -114,7 +132,17 @@ export function Frame5Scenario({
             )}
           </div>
         </div>
-        {state.viewRole !== "PATIENT" && (
+        {isPatient ? (
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label="Return to Nurse Desk"
+            onClick={onRequestExit}
+            className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#FFFFFF]/90 hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+          >
+            Clinician Exit
+          </Button>
+        ) : (
           <Button
             type="button"
             variant="outline"
@@ -175,22 +203,54 @@ export function Frame5Scenario({
                       className="space-y-4 rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#DC2626] bg-[#FFFFFF] p-5 text-[#07164D]"
                     >
                       <p className="font-bold">{state.captureError}</p>
+                      {onSubmitManualTranscript && (
+                        <div className="space-y-2.5">
+                          <label
+                            htmlFor="f5-fallback-transcript"
+                            className="block text-sm font-semibold text-[#07164D]"
+                          >
+                            Live mic unavailable — dictate here with Wispr Flow or type
+                          </label>
+                          <textarea
+                            id="f5-fallback-transcript"
+                            aria-label="Fallback spoken transcript (Wispr Flow or manual)"
+                            lang="hi-IN"
+                            rows={2}
+                            maxLength={2000}
+                            value={fallbackDraft}
+                            onChange={e => setFallbackDraft(e.target.value)}
+                            className="min-h-20 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-base text-[#07164D] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+                          />
+                        </div>
+                      )}
                       <div className="flex flex-wrap gap-3">
+                        {onSubmitManualTranscript && (
+                          <Button
+                            type="button"
+                            disabled={!fallbackDraft.trim()}
+                            onClick={() => onSubmitManualTranscript(fallbackDraft)}
+                            className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                          >
+                            Submit transcript
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           onClick={() => onStartListening(false)}
-                          className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                          className="min-h-12 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
                         >
                           Try again
                         </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={onUseEvaluatorExit}
-                          className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D]"
-                        >
-                          Use evaluator
-                        </Button>
+                        {isJudge && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={onUseEvaluatorExit}
+                            className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D]"
+                          >
+                            Use evaluator
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           variant="outline"
@@ -359,15 +419,17 @@ export function Frame5Scenario({
                   )
                 )}
 
-                <Button
-                  ref={detailsTriggerRef}
-                  type="button"
-                  variant="outline"
-                  onClick={() => setDetailsOpen(true)}
-                  className="min-h-[64px] rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-6 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
-                >
-                  Nurse details
-                </Button>
+                {!isPatient && (
+                  <Button
+                    ref={detailsTriggerRef}
+                    type="button"
+                    variant="outline"
+                    onClick={() => setDetailsOpen(true)}
+                    className="min-h-[64px] rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-6 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+                  >
+                    Nurse details
+                  </Button>
+                )}
               </div>
             </section>
           )}
@@ -572,27 +634,32 @@ export function Frame5Scenario({
         </div>
       </div>
 
-      <footer className="action-row mx-auto flex w-full max-w-[1080px] flex-wrap items-center justify-between gap-4 border-t border-[#FFFFFF]/20 pt-5">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onNurseHelp}
-          className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
-        >
-          <LifeBuoy className="size-5" aria-hidden="true" />
-          <span>Nurse help</span>
-        </Button>
-      </footer>
+      {!state.captureError && (
+        <footer className="action-row mx-auto flex w-full max-w-[1080px] flex-wrap items-center justify-between gap-4 border-t border-[#FFFFFF]/20 pt-5">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onNurseHelp}
+            className="min-h-12 rounded-[var(--control-radius)] border-[#FFFFFF]/75 bg-transparent px-5 font-semibold text-[#FFFFFF] hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
+          >
+            <LifeBuoy className="size-5" aria-hidden="true" />
+            <span>Nurse help</span>
+          </Button>
+        </footer>
+      )}
 
-      <NurseDetailsDialog
-        open={detailsOpen}
-        onOpenChange={open => {
-          setDetailsOpen(open)
-          if (!open) requestAnimationFrame(() => detailsTriggerRef.current?.focus())
-        }}
-        template={template}
-        turn={lastTurn}
-      />
+      {!isPatient && (
+        <NurseDetailsDialog
+          open={detailsOpen}
+          onOpenChange={open => {
+            setDetailsOpen(open)
+            if (!open) requestAnimationFrame(() => detailsTriggerRef.current?.focus())
+          }}
+          template={template}
+          turn={lastTurn}
+          showTechnicalEvidence={isJudge}
+        />
+      )}
 
       <OmitClipDialog
         open={omitOpen}

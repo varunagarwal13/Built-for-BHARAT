@@ -172,14 +172,16 @@ test.describe("Clinical resilience & failure-mode E2E fallbacks", () => {
     await expect(
       page.getByText("Local storage unavailable — download JSON/PNG before closing tab.")
     ).toBeVisible()
-    await expect(page.getByRole("button", { name: "Download receipt", exact: true })).toBeEnabled()
     await expect(page.getByRole("button", { name: "Download family card", exact: true })).toBeEnabled()
+    await page.locator("summary", { hasText: "Tools / Exports" }).click()
+    await expect(page.getByRole("button", { name: "Download receipt", exact: true })).toBeEnabled()
 
     // Return to F2 and verify in-memory receipt is also listed in Saved receipts + exportable as CSV
     await page.getByRole("button", { name: "New rehearsal", exact: true }).click()
     await page.getByRole("button", { name: "Saved receipts", exact: true }).click()
     const dialog = page.getByRole("dialog")
     await expect(dialog.locator("ul li")).toHaveCount(1)
+    await dialog.locator("summary", { hasText: "Tools / Exports" }).click()
     await expect(dialog.getByRole("button", { name: "Export Ward Audit (.csv)", exact: true })).toBeEnabled()
   })
 })

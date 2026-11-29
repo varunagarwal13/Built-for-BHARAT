@@ -111,6 +111,13 @@ export function App() {
     targetFrame: "F1" | "F2"
     tab?: "LIVE" | "EVALUATOR"
   }>({ open: false, targetFrame: "F2" })
+  const [clinicianTakeoverSessionId, setClinicianTakeoverSessionId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!state.sessionId || state.frame === "F1" || state.frame === "F2") {
+      setClinicianTakeoverSessionId(null)
+    }
+  }, [state.frame, state.sessionId])
 
   // Track local voices cleanly without remote TTS assumptions
   useEffect(() => {
@@ -1060,6 +1067,7 @@ export function App() {
           onStartListening={append => void handleStartListening(append)}
           onPauseListening={handlePauseListening}
           onFinishSpeech={() => void handleFinishLiveSpeech()}
+          onSubmitManualTranscript={raw => handleSubmitManualSpeech("B", raw)}
           onRunSample={() => void handleRunEvaluatorSample()}
           onSkipSampleAudio={handleSkipSampleAudio}
           onStartRepair={() => {
@@ -1108,9 +1116,13 @@ export function App() {
         <Frame6Review
           headingRef={headingRef}
           state={state}
+          clinicianTakenOver={Boolean(state.sessionId && clinicianTakeoverSessionId === state.sessionId)}
           storageAvailable={storageAvailable}
           storageError={storageError}
           isPlayingClip={isPlayingClip}
+          onClinicianTakeover={() => {
+            if (state.sessionId) setClinicianTakeoverSessionId(state.sessionId)
+          }}
           onPlayClip={() =>
             state.draftClip && handlePlayWav(state.draftClip.wav, state.draftClip.meta.sha256)
           }
@@ -1144,6 +1156,7 @@ export function App() {
         <Frame7Receipt
           headingRef={headingRef}
           state={state}
+          clinicianTakenOver={Boolean(state.sessionId && clinicianTakeoverSessionId === state.sessionId)}
           isPlayingReminder={isPlayingClip}
           storageUnavailable={!storageAvailable}
           onPlayReminder={() =>

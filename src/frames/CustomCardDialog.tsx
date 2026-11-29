@@ -1005,6 +1005,7 @@ export function CustomCardDialog({
   const [bedLabelDirty, setBedLabelDirty] = useState(false)
   const [doctorDemo, setDoctorDemo] = useState("")
   const [isIssuing, setIsIssuing] = useState(false)
+  const [cardDetailsOpen, setCardDetailsOpen] = useState(false)
   const titleInputRef = useRef<HTMLInputElement | null>(null)
   const orderInputRef = useRef<HTMLTextAreaElement | null>(null)
   const dictationInputRef = useRef<HTMLTextAreaElement | null>(null)
@@ -1073,6 +1074,7 @@ export function CustomCardDialog({
     setBedLabelDirty(false)
     setDoctorDemo("")
     setIsIssuing(false)
+    setCardDetailsOpen(false)
   }, [open, initialMode])
 
   useEffect(() => {
@@ -1087,6 +1089,9 @@ export function CustomCardDialog({
       setParsedDictation(parsed)
       if (!bedLabelDirty && parsed.extracted.suggestedBedLabel !== undefined) {
         setDoctorBedLabel(parsed.extracted.suggestedBedLabel)
+      }
+      if (parsed.status === "CONFLICT" || parsed.status === "UNRECOGNIZED" || parsed.status === "PARTIAL") {
+        setCardDetailsOpen(true)
       }
     }, 120)
     return () => clearTimeout(timer)
@@ -1212,6 +1217,9 @@ export function CustomCardDialog({
       setDoctorBedLabel(ex.suggestedBedLabel)
     }
 
+    if (res.status === "PARTIAL") {
+      setCardDetailsOpen(true)
+    }
     setAppliedFeedback(
       res.status === "PARTIAL"
         ? "Applied detected fields — select missing options below."
@@ -1246,22 +1254,32 @@ export function CustomCardDialog({
     if (!built.ok) {
       setOrderMismatch(false)
       setError(built.error)
-      if (built.field === "title") {
-        titleInputRef.current?.focus()
-      } else {
-        orderInputRef.current?.focus()
+      if (initialMode === "doctor") {
+        setCardDetailsOpen(true)
       }
+      const focusField = built.field
+      requestAnimationFrame(() => {
+        if (focusField === "title") {
+          titleInputRef.current?.focus()
+        } else {
+          orderInputRef.current?.focus()
+        }
+      })
       return
     }
     if (!isCustomOrderConsistentWithProtocol(built.template)) {
       setOrderMismatch(true)
       setError(ORDER_MISMATCH_ERROR)
-      orderInputRef.current?.focus()
+      if (initialMode === "doctor") {
+        setCardDetailsOpen(true)
+      }
+      requestAnimationFrame(() => orderInputRef.current?.focus())
       return
     }
 
     const cleanBed = doctorBedLabel.trim()
     if (initialMode === "doctor" && cleanBed.length > 0 && (cleanBed.length < 2 || cleanBed.length > 40)) {
+      setCardDetailsOpen(true)
       setError("Bed / case label must be 2–40 characters.")
       return
     }
@@ -1490,455 +1508,487 @@ export function CustomCardDialog({
                   {appliedFeedback}
                 </p>
               )}
-
-              <div className="grid grid-cols-1 gap-2.5 border-t border-[#D8E2EF] pt-2.5 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label htmlFor="doctor-bed-label" className="text-xs font-bold text-[#07164D]">
-                    Bed / Case Label (Demo)
-                  </label>
-                  <input
-                    id="doctor-bed-label"
-                    type="text"
-                    aria-label="Bed / Case Label (Demo)"
-                    maxLength={40}
-                    value={doctorBedLabel}
-                    onChange={e => {
-                      setDoctorBedLabel(e.target.value)
-                      setBedLabelDirty(true)
-                      if (error) setError(null)
-                    }}
-                    placeholder="e.g., Bed 14"
-                    className={INPUT_CLASS}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="doctor-doctor-demo" className="text-xs font-bold text-[#07164D]">
-                    Treating Doctor (Demo)
-                  </label>
-                  <input
-                    id="doctor-doctor-demo"
-                    type="text"
-                    aria-label="Treating Doctor (Demo)"
-                    maxLength={40}
-                    value={doctorDemo}
-                    onChange={e => setDoctorDemo(e.target.value)}
-                    placeholder="e.g., Dr. Rao · Unit 1"
-                    className={INPUT_CLASS}
-                  />
-                </div>
-              </div>
             </section>
           )}
-          {/* 1. Clinical Safety Protocol */}
-          <fieldset className="space-y-2">
-            <legend
-              id="custom-protocol-legend"
-              className="text-sm font-bold text-[#07164D]"
-            >
-              1. Clinical Safety Protocol
-            </legend>
-            <div
-              role="radiogroup"
-              aria-labelledby="custom-protocol-legend"
-              className="grid grid-cols-1 gap-2 sm:grid-cols-3"
-            >
-              {PROTOCOL_OPTIONS.map(option => {
-                const selected = !useCustomRegimen && protocolId === option.templateId
-                return (
-                  <button
-                    key={option.templateId}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => handleSelectProtocol(option.templateId)}
-                    className={cn(
-                      "flex min-h-12 min-w-12 items-start gap-2 rounded-[var(--control-radius)] border px-3 py-2 text-left text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-[3px] focus-visible:outline-[#07164D] focus-visible:outline-offset-2",
-                      selected
-                        ? "border-[#0E3AD9] bg-[#0E3AD9] text-[#FFFFFF]"
-                        : "border-[#D8E2EF] bg-[#FFFFFF] text-[#07164D] hover:bg-[#EEF4FF]"
-                    )}
+
+          {(() => {
+            const manualCardFields = (
+              <div className="space-y-4">
+                {initialMode === "doctor" && (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor="doctor-bed-label" className="text-xs font-bold text-[#07164D]">
+                        Bed / Case Label (Demo)
+                      </label>
+                      <input
+                        id="doctor-bed-label"
+                        type="text"
+                        aria-label="Bed / Case Label (Demo)"
+                        maxLength={40}
+                        value={doctorBedLabel}
+                        onChange={e => {
+                          setDoctorBedLabel(e.target.value)
+                          setBedLabelDirty(true)
+                          if (error) setError(null)
+                        }}
+                        placeholder="e.g., Bed 14"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="doctor-doctor-demo" className="text-xs font-bold text-[#07164D]">
+                        Treating Doctor (Demo)
+                      </label>
+                      <input
+                        id="doctor-doctor-demo"
+                        type="text"
+                        aria-label="Treating Doctor (Demo)"
+                        maxLength={40}
+                        value={doctorDemo}
+                        onChange={e => setDoctorDemo(e.target.value)}
+                        placeholder="e.g., Dr. Rao · Unit 1"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* 1. Clinical Safety Protocol */}
+                <fieldset className="space-y-2">
+                  <legend
+                    id="custom-protocol-legend"
+                    className="text-sm font-bold text-[#07164D]"
                   >
-                    <span className="mt-0.5">
-                      {selected ? (
-                        <Check className="size-4 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <ProtocolMiniIcon templateId={option.templateId} />
-                      )}
+                    1. Clinical Safety Protocol
+                  </legend>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="custom-protocol-legend"
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+                  >
+                    {PROTOCOL_OPTIONS.map(option => {
+                      const selected = !useCustomRegimen && protocolId === option.templateId
+                      return (
+                        <button
+                          key={option.templateId}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => handleSelectProtocol(option.templateId)}
+                          className={cn(
+                            "flex min-h-12 min-w-12 items-start gap-2 rounded-[var(--control-radius)] border px-3 py-2 text-left text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-[3px] focus-visible:outline-[#07164D] focus-visible:outline-offset-2",
+                            selected
+                              ? "border-[#0E3AD9] bg-[#0E3AD9] text-[#FFFFFF]"
+                              : "border-[#D8E2EF] bg-[#FFFFFF] text-[#07164D] hover:bg-[#EEF4FF]"
+                          )}
+                        >
+                          <span className="mt-0.5">
+                            {selected ? (
+                              <Check className="size-4 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <ProtocolMiniIcon templateId={option.templateId} />
+                            )}
+                          </span>
+                          <span className="leading-[1.3]">{option.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <div className="space-y-2.5 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-[family-name:var(--font-evidence)] text-xs font-bold uppercase tracking-[0.04em] text-[#0E3AD9]">
+                        Parameterized Ward Regimen
+                      </span>
+                      <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[var(--control-radius)] px-2.5 py-2 text-xs font-semibold text-[#07164D]">
+                        <input
+                          type="checkbox"
+                          aria-label="Use custom regimen rules"
+                          checked={useCustomRegimen}
+                          onChange={e => {
+                            const nextEnabled = e.target.checked
+                            setUseCustomRegimen(nextEnabled)
+                            if (nextEnabled) {
+                              clearInheritedNabhForCustomRegimen(activeBase)
+                              if (regimenRoute === "DROPS" || regimenRoute === "INHALER") {
+                                setRequiresShowMeCheck(true)
+                              }
+                              if (!orderDirty) {
+                                setOrder(buildDefaultRegimenOrder(currentRegimen))
+                              }
+                            } else {
+                              if (!nabhDirty && !medChangeDirty) {
+                                syncNabhDefaultsFromBase(activeBase)
+                              }
+                              if (!orderDirty) {
+                                setOrder(activeBase.order)
+                              }
+                            }
+                          }}
+                          className="size-4 shrink-0 accent-[#0E3AD9]"
+                        />
+                        <span>Apply custom regimen rules</span>
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      <div className="space-y-1">
+                        <label htmlFor="custom-regimen-route" className="text-xs font-semibold text-[#07164D]">
+                          Route
+                        </label>
+                        <select
+                          id="custom-regimen-route"
+                          aria-label="Route"
+                          value={regimenRoute}
+                          onChange={e =>
+                            updateCustomRegimenField({ route: e.target.value as CustomRegimenRoute })
+                          }
+                          className={INPUT_CLASS}
+                        >
+                          <option value="TABLET">Tablet</option>
+                          <option value="DROPS">Drops</option>
+                          <option value="INHALER">Inhaler</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="custom-regimen-timing" className="text-xs font-semibold text-[#07164D]">
+                          Timing
+                        </label>
+                        <select
+                          id="custom-regimen-timing"
+                          aria-label="Timing"
+                          value={regimenTiming}
+                          onChange={e =>
+                            updateCustomRegimenField({ timing: e.target.value as CustomRegimenTiming })
+                          }
+                          className={INPUT_CLASS}
+                        >
+                          <option value="BEFORE_FOOD">Before Food</option>
+                          <option value="AFTER_FOOD">After Food</option>
+                          <option value="BEDTIME">Bedtime</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="custom-regimen-frequency" className="text-xs font-semibold text-[#07164D]">
+                          Frequency
+                        </label>
+                        <select
+                          id="custom-regimen-frequency"
+                          aria-label="Frequency"
+                          value={regimenFrequency}
+                          onChange={e =>
+                            updateCustomRegimenField({
+                              frequencyPerDay: Number(e.target.value) as CustomRegimenFrequency,
+                            })
+                          }
+                          className={INPUT_CLASS}
+                        >
+                          <option value={1}>1×/day</option>
+                          <option value={2}>2×/day</option>
+                          <option value={3}>3×/day</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="custom-regimen-dose" className="text-xs font-semibold text-[#07164D]">
+                          Dose
+                        </label>
+                        <select
+                          id="custom-regimen-dose"
+                          aria-label="Dose"
+                          value={regimenDose}
+                          onChange={e =>
+                            updateCustomRegimenField({
+                              doseUnits: Number(e.target.value) as CustomRegimenDose,
+                            })
+                          }
+                          className={INPUT_CLASS}
+                        >
+                          <option value={0.5}>0.5</option>
+                          <option value={1}>1</option>
+                          <option value={2}>2</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-3 py-2 text-xs text-[#07164D]">
+                    <p className="font-[family-name:var(--font-evidence)] font-semibold uppercase tracking-[0.04em] text-[#0E3AD9]">
+                      Stage A · {useCustomRegimen ? formatCustomRegimenSummary(currentRegimen) : activeOption.checksSummary}
+                    </p>
+                    <p lang="hi-IN" className="mt-1 text-[#07164D]">
+                      <span className="font-semibold">Stage B:</span>{" "}
+                      {useCustomRegimen ? buildCustomRegimenScenario(currentRegimen).prompt : activeBase.scenario.prompt}
+                    </p>
+                  </div>
+                </fieldset>
+
+                {/* 2. Ward Card Titles (EN + optional HI) */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <label htmlFor="custom-card-title" className="text-xs font-bold text-[#07164D]">
+                        2. Ward Card Title (EN)
+                      </label>
+                      <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
+                        {title.length}/{CUSTOM_TITLE_MAX}
+                      </span>
+                    </div>
+                    <input
+                      ref={titleInputRef}
+                      id="custom-card-title"
+                      type="text"
+                      aria-label="Ward card title (English)"
+                      maxLength={CUSTOM_TITLE_MAX}
+                      value={title}
+                      onChange={e => {
+                        setTitle(e.target.value)
+                        if (error) setError(null)
+                      }}
+                      placeholder="e.g., Pantoprazole 40mg (Empty Stomach)"
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <label htmlFor="custom-card-title-hi" className="text-xs font-bold text-[#07164D]">
+                        Hindi Title (Optional)
+                      </label>
+                      <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
+                        {titleHi.length}/{CUSTOM_TITLE_HI_MAX}
+                      </span>
+                    </div>
+                    <input
+                      id="custom-card-title-hi"
+                      type="text"
+                      lang="hi-IN"
+                      aria-label="Ward card title (Hindi, optional)"
+                      maxLength={CUSTOM_TITLE_HI_MAX}
+                      value={titleHi}
+                      onChange={e => setTitleHi(e.target.value)}
+                      placeholder="उदा., सुबह खाली पेट की गोली"
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+
+                {/* 3. Discharge Instruction */}
+                <div className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label htmlFor="custom-card-order" className="text-xs font-bold text-[#07164D]">
+                      3. Discharge Instruction in Hindi / Hinglish
+                    </label>
+                    <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
+                      {order.length}/{CUSTOM_ORDER_MAX}
                     </span>
-                    <span className="leading-[1.3]">{option.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-
-            <div className="space-y-2.5 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-[family-name:var(--font-evidence)] text-xs font-bold uppercase tracking-[0.04em] text-[#0E3AD9]">
-                  Parameterized Ward Regimen
-                </span>
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#07164D]">
-                  <input
-                    type="checkbox"
-                    aria-label="Use custom regimen rules"
-                    checked={useCustomRegimen}
-                    onChange={e => {
-                      const nextEnabled = e.target.checked
-                      setUseCustomRegimen(nextEnabled)
-                      if (nextEnabled) {
-                        clearInheritedNabhForCustomRegimen(activeBase)
-                        if (regimenRoute === "DROPS" || regimenRoute === "INHALER") {
-                          setRequiresShowMeCheck(true)
-                        }
-                        if (!orderDirty) {
-                          setOrder(buildDefaultRegimenOrder(currentRegimen))
-                        }
-                      } else {
-                        if (!nabhDirty && !medChangeDirty) {
-                          syncNabhDefaultsFromBase(activeBase)
-                        }
-                        if (!orderDirty) {
-                          setOrder(activeBase.order)
-                        }
-                      }
-                    }}
-                    className="size-4 shrink-0 accent-[#0E3AD9]"
-                  />
-                  <span>Apply custom regimen rules</span>
-                </label>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <div className="space-y-1">
-                  <label htmlFor="custom-regimen-route" className="text-xs font-semibold text-[#07164D]">
-                    Route
-                  </label>
-                  <select
-                    id="custom-regimen-route"
-                    aria-label="Route"
-                    value={regimenRoute}
-                    onChange={e =>
-                      updateCustomRegimenField({ route: e.target.value as CustomRegimenRoute })
-                    }
-                    className={INPUT_CLASS}
-                  >
-                    <option value="TABLET">Tablet</option>
-                    <option value="DROPS">Drops</option>
-                    <option value="INHALER">Inhaler</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="custom-regimen-timing" className="text-xs font-semibold text-[#07164D]">
-                    Timing
-                  </label>
-                  <select
-                    id="custom-regimen-timing"
-                    aria-label="Timing"
-                    value={regimenTiming}
-                    onChange={e =>
-                      updateCustomRegimenField({ timing: e.target.value as CustomRegimenTiming })
-                    }
-                    className={INPUT_CLASS}
-                  >
-                    <option value="BEFORE_FOOD">Before Food</option>
-                    <option value="AFTER_FOOD">After Food</option>
-                    <option value="BEDTIME">Bedtime</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="custom-regimen-frequency" className="text-xs font-semibold text-[#07164D]">
-                    Frequency
-                  </label>
-                  <select
-                    id="custom-regimen-frequency"
-                    aria-label="Frequency"
-                    value={regimenFrequency}
-                    onChange={e =>
-                      updateCustomRegimenField({
-                        frequencyPerDay: Number(e.target.value) as CustomRegimenFrequency,
-                      })
-                    }
-                    className={INPUT_CLASS}
-                  >
-                    <option value={1}>1×/day</option>
-                    <option value={2}>2×/day</option>
-                    <option value={3}>3×/day</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="custom-regimen-dose" className="text-xs font-semibold text-[#07164D]">
-                    Dose
-                  </label>
-                  <select
-                    id="custom-regimen-dose"
-                    aria-label="Dose"
-                    value={regimenDose}
-                    onChange={e =>
-                      updateCustomRegimenField({
-                        doseUnits: Number(e.target.value) as CustomRegimenDose,
-                      })
-                    }
-                    className={INPUT_CLASS}
-                  >
-                    <option value={0.5}>0.5</option>
-                    <option value={1}>1</option>
-                    <option value={2}>2</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-3 py-2 text-xs text-[#07164D]">
-              <p className="font-[family-name:var(--font-evidence)] font-semibold uppercase tracking-[0.04em] text-[#0E3AD9]">
-                Stage A · {useCustomRegimen ? formatCustomRegimenSummary(currentRegimen) : activeOption.checksSummary}
-              </p>
-              <p lang="hi-IN" className="mt-1 text-[#07164D]">
-                <span className="font-semibold">Stage B:</span>{" "}
-                {useCustomRegimen ? buildCustomRegimenScenario(currentRegimen).prompt : activeBase.scenario.prompt}
-              </p>
-            </div>
-          </fieldset>
-
-          {/* 2. Ward Card Titles (EN + optional HI) */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <div className="flex items-baseline justify-between gap-2">
-                <label htmlFor="custom-card-title" className="text-xs font-bold text-[#07164D]">
-                  2. Ward Card Title (EN)
-                </label>
-                <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
-                  {title.length}/{CUSTOM_TITLE_MAX}
-                </span>
-              </div>
-              <input
-                ref={titleInputRef}
-                id="custom-card-title"
-                type="text"
-                aria-label="Ward card title (English)"
-                maxLength={CUSTOM_TITLE_MAX}
-                value={title}
-                onChange={e => {
-                  setTitle(e.target.value)
-                  if (error) setError(null)
-                }}
-                placeholder="e.g., Pantoprazole 40mg (Empty Stomach)"
-                className={INPUT_CLASS}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-baseline justify-between gap-2">
-                <label htmlFor="custom-card-title-hi" className="text-xs font-bold text-[#07164D]">
-                  Hindi Title (Optional)
-                </label>
-                <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
-                  {titleHi.length}/{CUSTOM_TITLE_HI_MAX}
-                </span>
-              </div>
-              <input
-                id="custom-card-title-hi"
-                type="text"
-                lang="hi-IN"
-                aria-label="Ward card title (Hindi, optional)"
-                maxLength={CUSTOM_TITLE_HI_MAX}
-                value={titleHi}
-                onChange={e => setTitleHi(e.target.value)}
-                placeholder="उदा., सुबह खाली पेट की गोली"
-                className={INPUT_CLASS}
-              />
-            </div>
-          </div>
-
-          {/* 3. Discharge Instruction */}
-          <div className="space-y-1">
-            <div className="flex items-baseline justify-between gap-2">
-              <label htmlFor="custom-card-order" className="text-xs font-bold text-[#07164D]">
-                3. Discharge Instruction in Hindi / Hinglish
-              </label>
-              <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
-                {order.length}/{CUSTOM_ORDER_MAX}
-              </span>
-            </div>
-            <textarea
-              ref={orderInputRef}
-              id="custom-card-order"
-              lang="hi-IN"
-              aria-label="Discharge instruction in Hindi or Hinglish"
-              rows={2}
-              maxLength={CUSTOM_ORDER_MAX}
-              value={order}
-              onChange={e => {
-                setOrder(e.target.value)
-                setOrderDirty(true)
-                if (error) setError(null)
-                if (orderMismatch) setOrderMismatch(false)
-              }}
-              className="min-h-20 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
-            />
-          </div>
-
-          {/* 4. NABH AAC.12 & AHRQ Show-Me Safety Metadata */}
-          <fieldset className="space-y-3 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-3.5">
-            <legend className="px-1 font-[family-name:var(--font-evidence)] text-xs font-bold uppercase tracking-[0.04em] text-[#0E3AD9]">
-              4. NABH AAC.12 &amp; AHRQ Safety Metadata
-            </legend>
-
-            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <label htmlFor="custom-med-change" className="text-xs font-bold text-[#07164D]">
-                  Medication Change
-                </label>
-                <select
-                  id="custom-med-change"
-                  aria-label="Medication change status"
-                  value={medicationChange}
-                  onChange={e => {
-                    setMedicationChange(e.target.value as MedicationChange)
-                    setMedChangeDirty(true)
-                    setNabhDirty(true)
-                  }}
-                  className={INPUT_CLASS}
-                >
-                  <option value="NEW">NEW — New discharge medicine</option>
-                  <option value="DOSE_CHANGED">DOSE_CHANGED — Dose updated</option>
-                  <option value="STOP_OLD_MED">STOP_OLD_MED — Stop prior strip/dose</option>
-                </select>
-              </div>
-
-              <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#07164D]">
-                <input
-                  type="checkbox"
-                  aria-label="Show-Me check (AHRQ)"
-                  checked={requiresShowMeCheck}
-                  onChange={e => {
-                    setRequiresShowMeCheck(e.target.checked)
-                    setNabhDirty(true)
-                  }}
-                  className="size-4 shrink-0 accent-[#0E3AD9]"
-                />
-                <span>Show-Me check (AHRQ)</span>
-              </label>
-            </div>
-
-            {medicationChange === "STOP_OLD_MED" && (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label htmlFor="custom-stopped-hi" className="text-xs font-semibold text-[#07164D]">
-                    Stopped Med Note (HI)
-                  </label>
-                  <input
-                    id="custom-stopped-hi"
-                    type="text"
+                  </div>
+                  <textarea
+                    ref={orderInputRef}
+                    id="custom-card-order"
                     lang="hi-IN"
-                    aria-label="Stopped medicine note (Hindi)"
-                    maxLength={CUSTOM_STOPPED_NOTE_MAX}
-                    value={stoppedHi}
+                    aria-label="Discharge instruction in Hindi or Hinglish"
+                    rows={2}
+                    maxLength={CUSTOM_ORDER_MAX}
+                    value={order}
                     onChange={e => {
-                      setStoppedHi(e.target.value)
-                      setNabhDirty(true)
+                      setOrder(e.target.value)
+                      setOrderDirty(true)
+                      if (error) setError(null)
+                      if (orderMismatch) setOrderMismatch(false)
                     }}
-                    placeholder="उदा., पुरानी पूरी गोली बंद करें"
-                    className={INPUT_CLASS}
+                    className="min-h-20 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label htmlFor="custom-stopped-en" className="text-xs font-semibold text-[#07164D]">
-                    Stopped Med Note (EN)
-                  </label>
-                  <input
-                    id="custom-stopped-en"
-                    type="text"
-                    aria-label="Stopped medicine note (English)"
-                    maxLength={CUSTOM_STOPPED_NOTE_MAX}
-                    value={stoppedEn}
-                    onChange={e => {
-                      setStoppedEn(e.target.value)
-                      setNabhDirty(true)
-                    }}
-                    placeholder="e.g., Stop old 20mg strip"
-                    className={INPUT_CLASS}
-                  />
-                </div>
-              </div>
-            )}
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="space-y-1">
-                <label htmlFor="custom-redflag-hi" className="text-xs font-semibold text-[#07164D]">
-                  Red-Flag Warning (HI)
-                </label>
-                <input
-                  id="custom-redflag-hi"
-                  type="text"
-                  lang="hi-IN"
-                  aria-label="Red-flag warning (Hindi)"
-                  maxLength={CUSTOM_RED_FLAG_MAX}
-                  value={redFlagHi}
-                  onChange={e => {
-                    setRedFlagHi(e.target.value)
-                    setNabhDirty(true)
-                  }}
-                  placeholder="खतरे के लक्षण दिखें तो तुरंत आएं"
-                  className={INPUT_CLASS}
-                />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="custom-redflag-en" className="text-xs font-semibold text-[#07164D]">
-                  Red-Flag Warning (EN)
-                </label>
-                <input
-                  id="custom-redflag-en"
-                  type="text"
-                  aria-label="Red-flag warning (English)"
-                  maxLength={CUSTOM_RED_FLAG_MAX}
-                  value={redFlagEn}
-                  onChange={e => {
-                    setRedFlagEn(e.target.value)
-                    setNabhDirty(true)
-                  }}
-                  placeholder="Return urgently for severe pain or rash"
-                  className={INPUT_CLASS}
-                />
-              </div>
-            </div>
+                {/* 4. Discharge safety details */}
+                <fieldset className="space-y-3 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-3.5">
+                  <legend className="px-1 font-[family-name:var(--font-evidence)] text-xs font-bold uppercase tracking-[0.04em] text-[#0E3AD9]">
+                    Discharge safety details
+                  </legend>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="space-y-1">
-                <label htmlFor="custom-followup-en" className="text-xs font-semibold text-[#07164D]">
-                  Follow-Up Window (EN)
-                </label>
-                <input
-                  id="custom-followup-en"
-                  type="text"
-                  aria-label="Follow-up window (English)"
-                  maxLength={CUSTOM_FOLLOW_UP_MAX}
-                  value={followUpEn}
-                  onChange={e => {
-                    setFollowUpEn(e.target.value)
-                    setNabhDirty(true)
-                  }}
-                  placeholder="e.g., OPD review in 7 days"
-                  className={INPUT_CLASS}
-                />
+                  <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor="custom-med-change" className="text-xs font-bold text-[#07164D]">
+                        Medication Change
+                      </label>
+                      <select
+                        id="custom-med-change"
+                        aria-label="Medication change status"
+                        value={medicationChange}
+                        onChange={e => {
+                          setMedicationChange(e.target.value as MedicationChange)
+                          setMedChangeDirty(true)
+                          setNabhDirty(true)
+                        }}
+                        className={INPUT_CLASS}
+                      >
+                        <option value="NEW">NEW — New discharge medicine</option>
+                        <option value="DOSE_CHANGED">DOSE_CHANGED — Dose updated</option>
+                        <option value="STOP_OLD_MED">STOP_OLD_MED — Stop prior strip/dose</option>
+                      </select>
+                    </div>
+
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#07164D]">
+                      <input
+                        type="checkbox"
+                        aria-label="Show-Me check (AHRQ)"
+                        checked={requiresShowMeCheck}
+                        onChange={e => {
+                          setRequiresShowMeCheck(e.target.checked)
+                          setNabhDirty(true)
+                        }}
+                        className="size-4 shrink-0 accent-[#0E3AD9]"
+                      />
+                      <span>Show-Me check (AHRQ)</span>
+                    </label>
+                  </div>
+
+                  {medicationChange === "STOP_OLD_MED" && (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <label htmlFor="custom-stopped-hi" className="text-xs font-semibold text-[#07164D]">
+                          Stopped Med Note (HI)
+                        </label>
+                        <input
+                          id="custom-stopped-hi"
+                          type="text"
+                          lang="hi-IN"
+                          aria-label="Stopped medicine note (Hindi)"
+                          maxLength={CUSTOM_STOPPED_NOTE_MAX}
+                          value={stoppedHi}
+                          onChange={e => {
+                            setStoppedHi(e.target.value)
+                            setNabhDirty(true)
+                          }}
+                          placeholder="उदा., पुरानी पूरी गोली बंद करें"
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="custom-stopped-en" className="text-xs font-semibold text-[#07164D]">
+                          Stopped Med Note (EN)
+                        </label>
+                        <input
+                          id="custom-stopped-en"
+                          type="text"
+                          aria-label="Stopped medicine note (English)"
+                          maxLength={CUSTOM_STOPPED_NOTE_MAX}
+                          value={stoppedEn}
+                          onChange={e => {
+                            setStoppedEn(e.target.value)
+                            setNabhDirty(true)
+                          }}
+                          placeholder="e.g., Stop old 20mg strip"
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor="custom-redflag-hi" className="text-xs font-semibold text-[#07164D]">
+                        Red-Flag Warning (HI)
+                      </label>
+                      <input
+                        id="custom-redflag-hi"
+                        type="text"
+                        lang="hi-IN"
+                        aria-label="Red-flag warning (Hindi)"
+                        maxLength={CUSTOM_RED_FLAG_MAX}
+                        value={redFlagHi}
+                        onChange={e => {
+                          setRedFlagHi(e.target.value)
+                          setNabhDirty(true)
+                        }}
+                        placeholder="खतरे के लक्षण दिखें तो तुरंत आएं"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="custom-redflag-en" className="text-xs font-semibold text-[#07164D]">
+                        Red-Flag Warning (EN)
+                      </label>
+                      <input
+                        id="custom-redflag-en"
+                        type="text"
+                        aria-label="Red-flag warning (English)"
+                        maxLength={CUSTOM_RED_FLAG_MAX}
+                        value={redFlagEn}
+                        onChange={e => {
+                          setRedFlagEn(e.target.value)
+                          setNabhDirty(true)
+                        }}
+                        placeholder="Return urgently for severe pain or rash"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor="custom-followup-en" className="text-xs font-semibold text-[#07164D]">
+                        Follow-Up Window (EN)
+                      </label>
+                      <input
+                        id="custom-followup-en"
+                        type="text"
+                        aria-label="Follow-up window (English)"
+                        maxLength={CUSTOM_FOLLOW_UP_MAX}
+                        value={followUpEn}
+                        onChange={e => {
+                          setFollowUpEn(e.target.value)
+                          setNabhDirty(true)
+                        }}
+                        placeholder="e.g., OPD review in 7 days"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="custom-helpline" className="text-xs font-semibold text-[#07164D]">
+                        24/7 Ward Helpline
+                      </label>
+                      <input
+                        id="custom-helpline"
+                        type="text"
+                        aria-label="24/7 Ward Helpline"
+                        maxLength={CUSTOM_HELPLINE_MAX}
+                        value={wardHelpline}
+                        onChange={e => {
+                          setWardHelpline(e.target.value)
+                          setNabhDirty(true)
+                        }}
+                        placeholder="e.g., 1800-000-0108 (Ward Demo)"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                  </div>
+                </fieldset>
               </div>
-              <div className="space-y-1">
-                <label htmlFor="custom-helpline" className="text-xs font-semibold text-[#07164D]">
-                  24/7 Ward Helpline
-                </label>
-                <input
-                  id="custom-helpline"
-                  type="text"
-                  aria-label="24/7 Ward Helpline"
-                  maxLength={CUSTOM_HELPLINE_MAX}
-                  value={wardHelpline}
-                  onChange={e => {
-                    setWardHelpline(e.target.value)
-                    setNabhDirty(true)
-                  }}
-                  placeholder="e.g., 1800-000-0108 (Ward Demo)"
-                  className={INPUT_CLASS}
-                />
+            )
+
+            if (initialMode !== "doctor") {
+              return manualCardFields
+            }
+
+            return (
+              <div className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#FFFFFF]">
+                <button
+                  type="button"
+                  aria-expanded={cardDetailsOpen}
+                  onClick={() => setCardDetailsOpen(prev => !prev)}
+                  className="flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs font-bold text-[#07164D] hover:bg-[#EEF4FF] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+                >
+                  <span>Card details</span>
+                  <span className="font-semibold text-[#07164D]/75">
+                    {cardDetailsOpen ? "Hide manual & bed fields" : "Edit protocol, wording & bed"}
+                  </span>
+                </button>
+                {cardDetailsOpen && (
+                  <div className="border-t border-[#D8E2EF] p-3.5">{manualCardFields}</div>
+                )}
               </div>
-            </div>
-          </fieldset>
+            )
+          })()}
 
           {error && (
             <div
