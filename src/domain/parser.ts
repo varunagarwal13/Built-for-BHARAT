@@ -4029,34 +4029,32 @@ export const parseMedicalTeachBack: MedicalParser = (input: ParseInput): ParseRe
     throw new TypeError("ParseInput.raw must be a string")
   }
 
-  let boundedRaw = input.raw
-  if (boundedRaw.length > MAX_PARSER_INPUT_CHARS) {
-    boundedRaw = boundedRaw.slice(0, MAX_PARSER_INPUT_CHARS)
-    const lastSpace = boundedRaw.search(/\s[^\s]*$/)
-    if (lastSpace > 0) {
-      boundedRaw = boundedRaw.slice(0, lastSpace)
-    }
+  const makeUnclearResult = (): ParseResult => ({
+    outcome: "UNCLEAR",
+    reason: "NO_SIGNAL",
+    coreScore: null,
+    politeness: "NONE",
+    slots: emptySlots("NA"),
+    scenario: input.stage === "A" ? "NA" : "UNCLEAR",
+    actions: [],
+    evidence: [],
+  })
+
+  // Fail closed without scoring an incomplete prefix when raw input exceeds MAX_PARSER_INPUT_CHARS (2000 UTF-16 code units).
+  if (input.quality !== "USABLE" || input.raw.length > MAX_PARSER_INPUT_CHARS) {
+    return makeUnclearResult()
   }
 
-  const canonicalUtterance = normalizeIndicUtterance(boundedRaw)
-  if (input.quality !== "USABLE" || canonicalUtterance.length === 0) {
-    return {
-      outcome: "UNCLEAR",
-      reason: "NO_SIGNAL",
-      coreScore: null,
-      politeness: "NONE",
-      slots: emptySlots("NA"),
-      scenario: input.stage === "A" ? "NA" : "UNCLEAR",
-      actions: [],
-      evidence: [],
-    }
+  const canonicalUtterance = normalizeIndicUtterance(input.raw)
+  if (canonicalUtterance.length === 0) {
+    return makeUnclearResult()
   }
 
   if (template.customRegimen) {
-    return evaluateCustomRegimenTeachBack(template, canonicalUtterance, input.stage, boundedRaw)
+    return evaluateCustomRegimenTeachBack(template, canonicalUtterance, input.stage, input.raw)
   }
 
-  const { tokens, separators } = tokenize(boundedRaw)
+  const { tokens, separators } = tokenize(input.raw)
   const { matches, tokenToMatch } = matchTokens(tokens, separators, input.templateId)
   const { clauses, droppedMatches } = buildClauses(tokens, separators, matches, tokenToMatch)
   resolveNegationAndScope(clauses, tokens, separators)
