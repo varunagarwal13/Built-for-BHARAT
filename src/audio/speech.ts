@@ -175,6 +175,101 @@ export class SegmentAccumulator {
   }
 }
 
+// ---------------------------------------------------------------------------
+// New acoustic-polish helpers (added for warm Hindi TTS on 60+ elder devices)
+// ---------------------------------------------------------------------------
+
+/** SAPI5 voices known to sound harsh/robotic — deprioritised in Tier 2. */
+const HARSH_SAPI5_NAMES = /hemant|kalpana/i
+
+/** Voice quality tier returned by selectBestHindiVoice. */
+export type VoiceTier = 1 | 2 | 3
+
+/**
+ * Rank available voices into three tiers for warm Hindi speech:
+ *   Tier 1 — Neural / Natural / Online / Google voices (best quality)
+ *   Tier 2 — Local hi-IN, excluding known harsh SAPI5 voices
+ *   Tier 3 — en-IN fallback (better than silent)
+ *
+ * Returns `{ voice: null, tier: 3 }` when no suitable voice is found so the
+ * caller can still apply Tier-3 prosody to whatever the browser picks.
+ */
+export function selectBestHindiVoice(voices: readonly SpeechSynthesisVoice[]): {
+  voice: SpeechSynthesisVoice | null
+  tier: VoiceTier
+} {
+  // Tier 1: Neural/Natural/Online/Google voices for hi or hi-IN
+  const tier1 =
+    voices.find(
+      v =>
+        /hi[-_]?in?/i.test(v.lang) &&
+        /natural|neural|online|google|swara|lekha|neerja/i.test(v.name)
+    ) ??
+    voices.find(
+      v =>
+        /^hi/i.test(v.lang) &&
+        /natural|neural|online|google|swara|lekha|neerja/i.test(v.name)
+    )
+  if (tier1) return { voice: tier1, tier: 1 }
+
+  // Tier 2: Local hi-IN / hi voices, deprioritise known harsh SAPI5
+  const hiVoices = voices.filter(v => /hi[-_]?in?/i.test(v.lang) || /^hi$/i.test(v.lang))
+  const softLocal =
+    hiVoices.find(v => !HARSH_SAPI5_NAMES.test(v.name)) ?? hiVoices[0] ?? null
+  if (softLocal) return { voice: softLocal, tier: 2 }
+
+  // Tier 3: en-IN fallback
+  const enIn = voices.find(v => /en[-_]?in/i.test(v.lang))
+  return { voice: enIn ?? null, tier: 3 }
+}
+
+/** Prosody settings keyed by voice tier — rate ≥ 0.93 to avoid SAPI5 artefacts. */
+export const TIER_PROSODY: Record<VoiceTier, { rate: number; pitch: number; volume: number }> = {
+  1: { rate: 0.93, pitch: 1.0, volume: 0.92 },
+  2: { rate: 0.98, pitch: 0.98, volume: 0.88 },
+  3: { rate: 0.98, pitch: 0.98, volume: 0.88 },
+}
+
+/**
+ * Split Hindi text at sentence boundaries (।  ?  .) so the browser can emit a
+ * natural breath pause between chunks rather than rushing the whole prompt.
+ */
+export function splitHindiSentences(text: string): string[] {
+  return text
+    .split(/(?<=[।?.])/)
+    .map(s => s.trim())
+    .filter(Boolean)
+}
+
+/**
+ * Await voice-list hydration for up to `timeoutMs` milliseconds (default 350).
+ * On Windows Chrome/Edge the synchronous `getVoices()` returns `[]` on first
+ * call; this function waits for the `voiceschanged` event before resolving.
+ * Always resolves — never hangs — even when `speechSynthesis` is absent.
+ */
+export function waitForVoices(timeoutMs = 350): Promise<SpeechSynthesisVoice[]> {
+  const ss = globalThis.speechSynthesis
+  if (!ss) return Promise.resolve([])
+  const current = ss.getVoices()
+  if (current.length > 0) return Promise.resolve(current)
+  return new Promise(resolve => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const handler = () => {
+      clearTimeout(timer)
+      resolve(ss.getVoices())
+    }
+    timer = setTimeout(() => {
+      ss.removeEventListener("voiceschanged", handler)
+      resolve(ss.getVoices())
+    }, timeoutMs)
+    ss.addEventListener("voiceschanged", handler, { once: true })
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Legacy selector — kept for backward compatibility with existing tests
+// ---------------------------------------------------------------------------
+
 /** Select strictly an installed local voice (localService === true), preferring hi-IN then en-IN. */
 export function selectLocalVoice(
   voices: readonly SpeechSynthesisVoice[],

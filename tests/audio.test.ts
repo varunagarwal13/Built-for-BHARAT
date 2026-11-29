@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { analyzeLevelFrames } from "../src/audio/analyser"
 import { armRelease, createReleaseLatch } from "../src/audio/release"
-import { alternativesDisagree, SegmentAccumulator, selectLocalVoice } from "../src/audio/speech"
+import {
+  alternativesDisagree,
+  SegmentAccumulator,
+  selectLocalVoice,
+  selectBestHindiVoice,
+  TIER_PROSODY,
+  splitHindiSentences,
+  waitForVoices,
+} from "../src/audio/speech"
 import { encodeWav, parseWavHeader } from "../src/audio/wav"
 
 class MockRecognizer extends EventTarget {
@@ -229,5 +237,112 @@ describe("audio hardware release, WAV encoder, analyser, and ASR buffers", () =>
     expect(
       selectLocalVoice([{ lang: "hi-IN", localService: false } as SpeechSynthesisVoice], "hi-IN")
     ).toBeNull()
+  })
+})
+
+describe("TTS voice ranking, prosody, and acoustic helpers", () => {
+  it("selectBestHindiVoice prefers Microsoft Swara Online (Natural) over Microsoft Hemant (Tier 1 > Tier 2)", () => {
+    const voices = [
+      { lang: "hi-IN", name: "Microsoft Hemant", localService: true },
+      { lang: "hi-IN", name: "Microsoft Swara Online (Natural)", localService: false },
+      { lang: "en-US", name: "Google US English", localService: false },
+    ] as unknown as SpeechSynthesisVoice[]
+    const result = selectBestHindiVoice(voices)
+    expect(result.tier).toBe(1)
+    expect(result.voice?.name).toBe("Microsoft Swara Online (Natural)")
+  })
+
+  it("selectBestHindiVoice prefers Google हिन्दी (online) over Microsoft Hemant (SAPI5)", () => {
+    const voices = [
+      { lang: "hi-IN", name: "Microsoft Hemant", localService: true },
+      { lang: "hi-IN", name: "Google हिन्दी", localService: false },
+    ] as unknown as SpeechSynthesisVoice[]
+    const result = selectBestHindiVoice(voices)
+    expect(result.tier).toBe(1)
+    expect(result.voice?.name).toBe("Google हिन्दी")
+  })
+
+  it("selectBestHindiVoice skips known harsh SAPI5 (Hemant) in Tier 2 when no Tier 1 exists", () => {
+    const voices = [
+      { lang: "hi-IN", name: "Microsoft Hemant", localService: true },
+      { lang: "hi-IN", name: "Microsoft Heera", localService: true },
+    ] as unknown as SpeechSynthesisVoice[]
+    const result = selectBestHindiVoice(voices)
+    expect(result.tier).toBe(2)
+    expect(result.voice?.name).toBe("Microsoft Heera")
+  })
+
+  it("selectBestHindiVoice falls back to Tier 3 en-IN when no Hindi voice exists", () => {
+    const voices = [
+      { lang: "en-IN", name: "Microsoft Heera", localService: true },
+      { lang: "en-US", name: "Google US English", localService: false },
+    ] as unknown as SpeechSynthesisVoice[]
+    const result = selectBestHindiVoice(voices)
+    expect(result.tier).toBe(3)
+    expect(result.voice?.lang).toBe("en-IN")
+  })
+
+  it("selectBestHindiVoice returns { voice: null, tier: 3 } for empty voice list", () => {
+    const result = selectBestHindiVoice([])
+    expect(result.tier).toBe(3)
+    expect(result.voice).toBeNull()
+  })
+
+  it("TIER_PROSODY: Tier 1 rate=0.93, Tier 2/3 rate=0.98 (never below 0.93 to avoid SAPI5 artefacts)", () => {
+    expect(TIER_PROSODY[1].rate).toBe(0.93)
+    expect(TIER_PROSODY[2].rate).toBe(0.98)
+    expect(TIER_PROSODY[3].rate).toBe(0.98)
+    // All tiers must have rate >= 0.93
+    for (const tier of [1, 2, 3] as const) {
+      expect(TIER_PROSODY[tier].rate).toBeGreaterThanOrEqual(0.93)
+      expect(TIER_PROSODY[tier].pitch).toBeGreaterThan(0)
+      expect(TIER_PROSODY[tier].volume).toBeGreaterThan(0)
+    }
+  })
+
+  it("splitHindiSentences splits on danda (।) and question mark boundaries", () => {
+    const result = splitHindiSentences("सुबह एक गोली लें। रात को भी एक गोली लें। ठीक है?")
+    expect(result).toHaveLength(3)
+    expect(result[0]).toBe("सुबह एक गोली लें।")
+    expect(result[1]).toBe("रात को भी एक गोली लें।")
+    expect(result[2]).toBe("ठीक है?")
+  })
+
+  it("splitHindiSentences returns single-element array when no sentence boundary found", () => {
+    const result = splitHindiSentences("सुबह एक गोली लें")
+    expect(result).toHaveLength(1)
+    expect(result[0]).toBe("सुबह एक गोली लें")
+  })
+
+  it("splitHindiSentences filters empty strings from blank input", () => {
+    expect(splitHindiSentences("")).toHaveLength(0)
+    expect(splitHindiSentences("   ")).toHaveLength(0)
+  })
+
+  it("waitForVoices resolves immediately when speechSynthesis is absent (non-browser env)", async () => {
+    // In Vitest (Node), globalThis.speechSynthesis is undefined — must resolve to []
+    const voices = await waitForVoices(100)
+    expect(Array.isArray(voices)).toBe(true)
+    expect(voices).toHaveLength(0)
+  })
+
+  it("waitForVoices resolves immediately when voices already loaded", async () => {
+    const fakeVoice = { lang: "hi-IN", name: "FakeVoice", localService: true } as SpeechSynthesisVoice
+    const fakeSynth = {
+      getVoices: () => [fakeVoice],
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }
+    const original = globalThis.speechSynthesis
+    Object.defineProperty(globalThis, "speechSynthesis", { value: fakeSynth, configurable: true })
+    try {
+      const voices = await waitForVoices(100)
+      expect(voices).toHaveLength(1)
+      expect(voices[0].name).toBe("FakeVoice")
+      // Should NOT have called addEventListener since voices were already available
+      expect(fakeSynth.addEventListener).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(globalThis, "speechSynthesis", { value: original, configurable: true })
+    }
   })
 })

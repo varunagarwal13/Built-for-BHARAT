@@ -7,6 +7,10 @@ import {
   getSpeechRecognitionConstructor,
   SegmentAccumulator,
   selectLocalVoice,
+  selectBestHindiVoice,
+  splitHindiSentences,
+  waitForVoices,
+  TIER_PROSODY,
   type SpeechRecognitionEventLike,
   type SpeechRecognitionLike,
 } from "./speech"
@@ -130,7 +134,9 @@ export class AudioController {
     }
   }
 
-  /** Speak text strictly with an installed local voice (or resolve on end/error/skip/8s watchdog). */
+  /** Speak text with warm Hindi voice selection, tier-aware prosody, and sentence-split pauses.
+   *  Falls back gracefully (spoken=false, completedSafely=true) when no voice or synth is available.
+   */
   async speakLocalPrompt(
     text: string,
     locale: Locale,
@@ -143,10 +149,17 @@ export class AudioController {
     if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
       return { spoken: false, completedSafely: true }
     }
-    const voice = selectLocalVoice(synth.getVoices(), locale)
+
+    // Await voice-list hydration (Windows Chrome returns [] on first synchronous call)
+    const voices = await waitForVoices(350)
+
+    // Try tiered Hindi voice selection; fall back to legacy local-only selector
+    const { voice: bestVoice, tier } = selectBestHindiVoice(voices)
+    const voice = bestVoice ?? selectLocalVoice(voices, locale)
     if (!voice) {
       return { spoken: false, completedSafely: true }
     }
+    const prosody = TIER_PROSODY[tier]
 
     const gen = ++this.generation
     this.owner = "OUTPUT"
@@ -154,62 +167,91 @@ export class AudioController {
     this.activeOutputAbort = abortCtrl
     const watchdogMs = options.watchdogMs ?? computeTtsWatchdogMs(text)
 
+    // Split into sentence chunks for natural breath pauses (160 ms inter-sentence gap)
+    const chunks = splitHindiSentences(text)
+    const INTER_SENTENCE_GAP_MS = 160
+
     try {
       try {
         synth.cancel()
       } catch {
         // Ignore
       }
-      const outcome = await new Promise<{ spoken: boolean; completedSafely: boolean }>((resolve) => {
-        let settled = false
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const finish = (spoken: boolean, completedSafely: boolean) => {
-          if (settled) return
-          settled = true
-          if (timer !== undefined) clearTimeout(timer)
-          resolve({ spoken, completedSafely })
-        }
 
-        const utter = new SpeechSynthesisUtterance(text)
-        utter.voice = voice
-        utter.lang = voice.lang || locale
-        utter.onend = () => {
-          this.lastOutputFinishedAt = performance.now()
-          finish(true, gen === this.generation)
-        }
-        utter.onerror = () => {
-          this.lastOutputFinishedAt = performance.now()
-          finish(false, true)
-        }
-        abortCtrl.signal.addEventListener(
-          "abort",
-          () => {
-            try {
-              synth.cancel()
-            } catch {
-              // Ignore
-            }
-            finish(false, false)
-          },
-          { once: true }
-        )
-        timer = setTimeout(() => {
-          try {
-            synth.cancel()
-          } catch {
-            // Ignore
+      const speakChunk = (chunk: string): Promise<{ spoken: boolean; completedSafely: boolean }> =>
+        new Promise((resolve) => {
+          if (abortCtrl.signal.aborted) {
+            resolve({ spoken: false, completedSafely: false })
+            return
           }
-          this.lastOutputFinishedAt = performance.now()
-          finish(true, true)
-        }, watchdogMs)
+          let settled = false
+          let timer: ReturnType<typeof setTimeout> | undefined
+          const finish = (spoken: boolean, completedSafely: boolean) => {
+            if (settled) return
+            settled = true
+            if (timer !== undefined) clearTimeout(timer)
+            resolve({ spoken, completedSafely })
+          }
 
-        try {
-          synth.speak(utter)
-        } catch {
-          finish(false, true)
+          const utter = new SpeechSynthesisUtterance(chunk)
+          utter.voice = voice
+          utter.lang = voice.lang || locale
+          utter.rate = prosody.rate
+          utter.pitch = prosody.pitch
+          utter.volume = prosody.volume
+          utter.onend = () => {
+            this.lastOutputFinishedAt = performance.now()
+            finish(true, gen === this.generation)
+          }
+          utter.onerror = () => {
+            this.lastOutputFinishedAt = performance.now()
+            finish(false, true)
+          }
+          abortCtrl.signal.addEventListener(
+            "abort",
+            () => {
+              try { synth.cancel() } catch { /* Ignore */ }
+              finish(false, false)
+            },
+            { once: true }
+          )
+          timer = setTimeout(() => {
+            try { synth.cancel() } catch { /* Ignore */ }
+            this.lastOutputFinishedAt = performance.now()
+            finish(true, true)
+          }, watchdogMs)
+
+          try {
+            synth.speak(utter)
+          } catch {
+            finish(false, true)
+          }
+        })
+
+      let overallSpoken = false
+      let overallSafe = true
+
+      for (let i = 0; i < chunks.length; i++) {
+        if (abortCtrl.signal.aborted || gen !== this.generation) {
+          overallSafe = false
+          break
         }
-      })
-      return outcome
+        const result = await speakChunk(chunks[i])
+        if (result.spoken) overallSpoken = true
+        if (!result.completedSafely) {
+          overallSafe = false
+          break
+        }
+        // Inter-sentence breath pause (skipped after last chunk)
+        if (i < chunks.length - 1 && !abortCtrl.signal.aborted) {
+          await new Promise<void>(r => {
+            const t = setTimeout(r, INTER_SENTENCE_GAP_MS)
+            abortCtrl.signal.addEventListener("abort", () => { clearTimeout(t); r() }, { once: true })
+          })
+        }
+      }
+
+      return { spoken: overallSpoken, completedSafely: overallSafe }
     } finally {
       if (this.activeOutputAbort === abortCtrl) {
         this.activeOutputAbort = null
