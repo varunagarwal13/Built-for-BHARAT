@@ -834,21 +834,23 @@ export function App() {
           viewRole={state.viewRole}
           nurseIdDemo={state.nurseIdDemo}
           handoffTemplateId={state.handoffTemplateId}
+          handoffTemplate={state.handoffTemplate}
           caseContext={state.caseContext}
           notice={state.notice}
           onSetTab={tab => dispatch({ type: "SET_CONSOLE_TAB", tab })}
           onSetViewRole={viewRole => dispatch({ type: "SET_VIEW_ROLE", viewRole })}
           onSetNurseIdDemo={value => dispatch({ type: "SET_NURSE_ID_DEMO", value })}
-          onStartCaseInNurseDesk={(wardCase, template) =>
+          onStartCaseInNurseDesk={(wardCase, template, notice) =>
             dispatch({
               type: "START_CASE_IN_NURSE_DESK",
               wardCase,
               template,
+              notice,
               sessionId: generateSessionId(),
             })
           }
-          onHandoffCaseToPatient={wardCase =>
-            dispatch({ type: "HANDOFF_CASE_TO_PATIENT", wardCase })
+          onHandoffCaseToPatient={(wardCase, template, notice) =>
+            dispatch({ type: "HANDOFF_CASE_TO_PATIENT", wardCase, template, notice })
           }
           onStartPatientHandoffRehearsal={template =>
             dispatch({
@@ -878,7 +880,18 @@ export function App() {
       )}
 
       {state.frame === "F3" && (
-        <Frame3Prepare
+        <>
+          {state.notice && (
+            <div className="nurse-container pt-4">
+              <div
+                role="status"
+                className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#D97706] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#07164D]"
+              >
+                {state.notice}
+              </div>
+            </div>
+          )}
+          <Frame3Prepare
           headingRef={headingRef}
           state={state}
           capabilities={capabilities}
@@ -919,6 +932,7 @@ export function App() {
             }
           }}
         />
+        </>
       )}
 
       {state.frame === "F4" && (

@@ -224,6 +224,7 @@ export interface RehearsalState {
   viewRole: ViewRole
   nurseIdDemo: string
   handoffTemplateId: TemplateId | null
+  handoffTemplate: Template | null
   caseContext: CaseContext
   sessionId: string | null
   mode: Mode | null
@@ -278,18 +279,24 @@ export type RehearsalAction =
   | { type: "SET_CONSOLE_TAB"; tab: "LIVE" | "EVALUATOR" }
   | { type: "SET_VIEW_ROLE"; viewRole: ViewRole }
   | { type: "SET_NURSE_ID_DEMO"; value: string }
-  | { type: "HANDOFF_CASE_TO_PATIENT"; wardCase: WardCaseHandoffInput }
+  | {
+      type: "HANDOFF_CASE_TO_PATIENT"
+      wardCase: WardCaseHandoffInput
+      template?: Template
+      notice?: string | null
+    }
   | {
       type: "START_CASE_IN_NURSE_DESK"
       wardCase: WardCaseHandoffInput
       template: Template
       sessionId: string
+      notice?: string | null
     }
   | {
-      type: "START_PATIENT_HANDOFF_REHEARSAL"
-      template: Template
-      sessionId: string
-    }
+    type: "START_PATIENT_HANDOFF_REHEARSAL"
+    template: Template
+    sessionId: string
+  }
   | { type: "UPDATE_CASE_CONTEXT"; patch: Partial<CaseContext> }
   | { type: "SELECT_TEMPLATE"; template: Template; sessionId: string }
   | { type: "SELECT_PRESET"; preset: Preset; template: Template; sessionId: string }
@@ -399,6 +406,7 @@ export function createInitialState(): RehearsalState {
     viewRole: "NURSE",
     nurseIdDemo: loadPersistedNurseIdDemo(),
     handoffTemplateId: null,
+    handoffTemplate: null,
     caseContext: {},
     sessionId: null,
     mode: null,
@@ -884,6 +892,7 @@ export function rehearsalReducer(
         consoleTab: action.tab ?? state.consoleTab,
         viewRole: "NURSE",
         handoffTemplateId: null,
+        handoffTemplate: null,
         caseContext: {},
         opToken: state.opToken + 1,
         notice: action.notice ?? null,
@@ -902,7 +911,9 @@ export function rehearsalReducer(
           ...state,
           viewRole: "NURSE",
           handoffTemplateId: null,
+          handoffTemplate: null,
           caseContext: {},
+          notice: null,
         }
       }
       return {
@@ -932,6 +943,7 @@ export function rehearsalReducer(
         viewRole: "PATIENT",
         consoleTab: "LIVE",
         handoffTemplateId: wc.assignedTemplateId,
+        handoffTemplate: action.template ?? null,
         caseContext: sanitizeCaseContextDraft({
           caseId: wc.caseId,
           bedCaseLabel: wc.bedCaseLabel,
@@ -941,6 +953,7 @@ export function rehearsalReducer(
           dischargeDate: wc.dischargeDate,
         }),
         opToken: state.opToken + 1,
+        notice: action.notice ?? null,
       }
     }
 
@@ -954,6 +967,7 @@ export function rehearsalReducer(
         nurseIdDemo: state.nurseIdDemo,
         viewRole: "NURSE",
         handoffTemplateId: null,
+        handoffTemplate: null,
         caseContext: sanitizeCaseContextDraft({
           caseId: wc.caseId,
           bedCaseLabel: wc.bedCaseLabel,
@@ -972,6 +986,7 @@ export function rehearsalReducer(
         showMeStatus: defaultShowMeForTemplate(action.template),
         presetId: null,
         opToken: state.opToken + 1,
+        notice: action.notice ?? null,
       }
     }
 
@@ -983,6 +998,7 @@ export function rehearsalReducer(
         nurseIdDemo: state.nurseIdDemo,
         viewRole: "PATIENT",
         handoffTemplateId: state.handoffTemplateId,
+        handoffTemplate: state.handoffTemplate,
         caseContext: state.caseContext,
         frame: "F3",
         voiceState: "setup",
@@ -1005,6 +1021,7 @@ export function rehearsalReducer(
         nurseIdDemo: state.nurseIdDemo,
         viewRole: "NURSE",
         handoffTemplateId: null,
+        handoffTemplate: null,
         caseContext: {},
         frame: "F3",
         voiceState: "setup",
@@ -1028,6 +1045,7 @@ export function rehearsalReducer(
         nurseIdDemo: state.nurseIdDemo,
         viewRole: "NURSE",
         handoffTemplateId: null,
+        handoffTemplate: null,
         caseContext: {},
         frame: "F3",
         voiceState: "setup",
@@ -1822,6 +1840,7 @@ export function rehearsalReducer(
         nurseIdDemo: state.nurseIdDemo,
         viewRole: "NURSE",
         handoffTemplateId: null,
+        handoffTemplate: null,
         caseContext: {},
         frame: action.targetFrame,
         voiceState: "setup",

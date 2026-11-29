@@ -272,11 +272,10 @@ export function SavedReceiptsDialog({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setFilter(tab.id)}
-                className={`min-h-11 rounded-[var(--radius-inset)] px-3 py-1.5 text-xs font-semibold transition-colors duration-[140ms] ${
-                  active
-                    ? "bg-[#0E3AD9] text-[#FFFFFF]"
-                    : "bg-[#FFFFFF] text-[#07164D] hover:bg-[#DCE9FC]"
-                }`}
+                className={`min-h-11 rounded-[var(--radius-inset)] px-3 py-1.5 text-xs font-semibold transition-colors duration-[140ms] ${active
+                  ? "bg-[#0E3AD9] text-[#FFFFFF]"
+                  : "bg-[#FFFFFF] text-[#07164D] hover:bg-[#DCE9FC]"
+                  }`}
               >
                 {tab.label}
               </button>
@@ -583,12 +582,14 @@ export function WardCasesDialog({
   onStartNurseCase,
   onHandToPatient,
   onCasesChanged,
+  savedCustomCards = [],
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onStartNurseCase: (wardCase: WardCaseRecord) => void
   onHandToPatient: (wardCase: WardCaseRecord) => void
   onCasesChanged: (cases: WardCaseRecord[]) => void
+  savedCustomCards?: ReadonlyArray<{ id: string; templateId: TemplateId; title: string }>
 }) {
   const [cases, setCases] = useState<WardCaseRecord[]>([])
   const [fallbackMemory, setFallbackMemory] = useState(false)
@@ -600,7 +601,7 @@ export function WardCasesDialog({
   const [procedureNote, setProcedureNote] = useState("")
   const [admissionDate, setAdmissionDate] = useState(() => getLocalIsoDate())
   const [dischargeDate, setDischargeDate] = useState(() => getLocalIsoDate())
-  const [assignedTemplateId, setAssignedTemplateId] = useState<TemplateId>("morning_tablet")
+  const [assignedSelection, setAssignedSelection] = useState<string>("morning_tablet")
 
   useEffect(() => {
     if (!open) return
@@ -624,13 +625,32 @@ export function WardCasesDialog({
   const handleSaveCase = async (e: React.FormEvent) => {
     e.preventDefault()
     setFormError(null)
+    let resolvedTemplateId: TemplateId = "morning_tablet"
+    let assignedCustomCardId: string | undefined
+    let assignedCardTitle: string | undefined
+    if (assignedSelection.startsWith("custom:")) {
+      const targetId = assignedSelection.slice("custom:".length)
+      const matched = savedCustomCards.find(c => c.id === targetId)
+      if (matched) {
+        resolvedTemplateId = matched.templateId
+        assignedCustomCardId = matched.id
+        assignedCardTitle = matched.title
+      }
+    } else if (
+      assignedSelection === "morning_tablet" ||
+      assignedSelection === "eye_drop" ||
+      assignedSelection === "maternity_label"
+    ) {
+      resolvedTemplateId = assignedSelection
+    }
     const result = await upsertWardCase({
       bedCaseLabel,
       treatingDoctorDemo,
       procedureNote,
       admissionDate,
       dischargeDate,
-      assignedTemplateId,
+      assignedTemplateId: resolvedTemplateId,
+      ...(assignedCustomCardId ? { assignedCustomCardId, assignedCardTitle } : {}),
     })
     if (!result.ok) {
       setFormError(result.error)
@@ -779,13 +799,22 @@ export function WardCasesDialog({
                   <select
                     id="wc-template-id"
                     aria-label="Assigned Discharge Card"
-                    value={assignedTemplateId}
-                    onChange={e => setAssignedTemplateId(e.target.value as TemplateId)}
+                    value={assignedSelection}
+                    onChange={e => setAssignedSelection(e.target.value)}
                     className={WARD_INPUT_CLASS}
                   >
                     <option value="morning_tablet">Morning tablet</option>
                     <option value="eye_drop">Eye-drop card</option>
                     <option value="maternity_label">Maternity label</option>
+                    {savedCustomCards.length > 0 && (
+                      <optgroup label="Saved Custom Ward Cards">
+                        {savedCustomCards.map(c => (
+                          <option key={c.id} value={`custom:${c.id}`}>
+                            {c.title}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </div>
               </div>
@@ -834,7 +863,8 @@ export function WardCasesDialog({
                         </span>
                       </div>
                       <p className="text-xs font-semibold text-[#07164D]/85">
-                        {item.treatingDoctorDemo} · {TEMPLATE_TITLE_MAP[item.assignedTemplateId]}
+                        {item.treatingDoctorDemo} ·{" "}
+                        {item.assignedCardTitle || TEMPLATE_TITLE_MAP[item.assignedTemplateId]}
                       </p>
                       {item.procedureNote && (
                         <p className="text-xs text-[#07164D]/75">{item.procedureNote}</p>

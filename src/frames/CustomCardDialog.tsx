@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Check, Droplets, Pill, ShieldCheck } from "lucide-react"
+import { AlertTriangle, Check, Droplets, Mic, Pill, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -23,7 +23,10 @@ import type {
   Template,
   TemplateId,
 } from "../domain/contracts"
+import { getLocalIsoDate } from "../domain/machine"
+import { parseDictatedWardOrder, type DictatedOrderParseResult } from "../domain/orderDictation"
 import { SEED } from "../domain/parser"
+import { listWardCases, upsertWardCase, type WardCaseRecord } from "../storage"
 import { cn } from "@/lib/utils"
 
 export const CUSTOM_CARDS_STORAGE_KEY = "samajh_custom_cards_v1"
@@ -947,12 +950,24 @@ export function CustomCardDialog({
   onSelectTemplate,
   onCardsChanged,
   existingCards = [],
+  initialMode = "custom",
+  onOrderIssued,
+  onWardCasesChanged,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSelectTemplate: (template: Template) => void
   onCardsChanged: (cards: SavedCustomCardEntry[], meta: { persisted: boolean; savedId: string | null }) => void
   existingCards?: readonly SavedCustomCardEntry[]
+  initialMode?: "custom" | "doctor"
+  onOrderIssued?: (meta: {
+    bedLabel: string
+    cardTitle: string
+    persisted: boolean
+    caseCreated: boolean
+    fallbackMemory: boolean
+  }) => void
+  onWardCasesChanged?: (cases: WardCaseRecord[]) => void
 }) {
   const defaultBase = getProtocolBaseTemplate("morning_tablet")
   const [protocolId, setProtocolId] = useState<TemplateId>("morning_tablet")
@@ -982,8 +997,16 @@ export function CustomCardDialog({
   const [medChangeDirty, setMedChangeDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [orderMismatch, setOrderMismatch] = useState(false)
+  const [dictationText, setDictationText] = useState("")
+  const [parsedDictation, setParsedDictation] = useState<DictatedOrderParseResult | null>(null)
+  const [appliedFeedback, setAppliedFeedback] = useState<string | null>(null)
+  const [doctorBedLabel, setDoctorBedLabel] = useState("")
+  const [bedLabelDirty, setBedLabelDirty] = useState(false)
+  const [doctorDemo, setDoctorDemo] = useState("")
+  const [isIssuing, setIsIssuing] = useState(false)
   const titleInputRef = useRef<HTMLInputElement | null>(null)
   const orderInputRef = useRef<HTMLTextAreaElement | null>(null)
+  const dictationInputRef = useRef<HTMLTextAreaElement | null>(null)
 
   const syncNabhDefaultsFromBase = (base: Template) => {
     setMedicationChange(base.medicationChange ?? "NEW")
@@ -1042,7 +1065,31 @@ export function CustomCardDialog({
     setMedChangeDirty(false)
     setError(null)
     setOrderMismatch(false)
-  }, [open])
+    setDictationText("")
+    setParsedDictation(null)
+    setAppliedFeedback(null)
+    setDoctorBedLabel("")
+    setBedLabelDirty(false)
+    setDoctorDemo("")
+    setIsIssuing(false)
+  }, [open, initialMode])
+
+  useEffect(() => {
+    if (!open || initialMode !== "doctor") return
+    const trimmed = dictationText.trim()
+    if (!trimmed) {
+      setParsedDictation(null)
+      return
+    }
+    const timer = setTimeout(() => {
+      const parsed = parseDictatedWardOrder(dictationText)
+      setParsedDictation(parsed)
+      if (!bedLabelDirty && parsed.extracted.suggestedBedLabel !== undefined) {
+        setDoctorBedLabel(parsed.extracted.suggestedBedLabel)
+      }
+    }, 120)
+    return () => clearTimeout(timer)
+  }, [open, initialMode, dictationText, bedLabelDirty])
 
   const activeBase = getProtocolBaseTemplate(protocolId)
   const activeOption = PROTOCOL_OPTIONS.find(p => p.templateId === protocolId) ?? PROTOCOL_OPTIONS[0]
@@ -1104,8 +1151,76 @@ export function CustomCardDialog({
     orderInputRef.current?.focus()
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleApplyDictatedOrder = () => {
+    const res = parseDictatedWardOrder(dictationText)
+    setParsedDictation(res)
+    if (res.status === "UNRECOGNIZED") return
+
+    const ex = res.extracted
+    const nextRoute = res.conflicts.includes("CONFLICTING_ROUTE")
+      ? regimenRoute
+      : (ex.route ?? regimenRoute)
+    const nextTiming = res.conflicts.includes("CONFLICTING_TIMING")
+      ? regimenTiming
+      : (ex.timing ?? regimenTiming)
+    const hasFreqConflict =
+      res.conflicts.includes("CONFLICTING_FREQUENCY") ||
+      res.conflicts.includes("UNSUPPORTED_FREQUENCY")
+    const nextFrequency = hasFreqConflict
+      ? regimenFrequency
+      : (ex.frequencyPerDay ?? regimenFrequency)
+    const hasDoseConflict =
+      res.conflicts.includes("CONFLICTING_DOSE") || res.conflicts.includes("UNSUPPORTED_DOSE")
+    const nextDose = hasDoseConflict ? regimenDose : (ex.doseUnits ?? regimenDose)
+
+    const nextRegimen: CustomRegimen = {
+      route: nextRoute,
+      timing: nextTiming,
+      frequencyPerDay: nextFrequency,
+      doseUnits: nextDose,
+    }
+
+    setUseCustomRegimen(true)
+    setRegimenRoute(nextRoute)
+    setRegimenTiming(nextTiming)
+    setRegimenFrequency(nextFrequency)
+    setRegimenDose(nextDose)
+    if (ex.title) {
+      setTitle(ex.title)
+    }
+    setTitleHi("")
+    setOrder(buildDefaultRegimenOrder(nextRegimen))
+    setOrderDirty(false)
+    setOrderMismatch(false)
+    setError(null)
+    setRequiresShowMeCheck(nextRoute === "DROPS" || nextRoute === "INHALER")
+
+    // Always clear untouched morning_tablet half-dose/helpline defaults cleanly
+    const nextMedChange = ex.medicationChange ?? "NEW"
+    setMedicationChange(nextMedChange)
+    setMedChangeDirty(true)
+    if (!nabhDirty) {
+      setStoppedHi("")
+      setStoppedEn(nextMedChange === "STOP_OLD_MED" ? (ex.stoppedMedicineNoteEn ?? "") : "")
+      setRedFlagHi("")
+      setRedFlagEn(ex.redFlagWarningEn ?? "")
+      setFollowUpEn(ex.followUpWindowEn ?? "")
+      setWardHelpline("")
+    }
+    if (!bedLabelDirty && ex.suggestedBedLabel) {
+      setDoctorBedLabel(ex.suggestedBedLabel)
+    }
+
+    setAppliedFeedback(
+      res.status === "PARTIAL"
+        ? "Applied detected fields — select missing options below."
+        : "Applied structured regimen to card."
+    )
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isIssuing) return
     const trimmedFollowUpEn = followUpEn.trim()
     const preservedFollowUpHi =
       trimmedFollowUpEn && trimmedFollowUpEn === activeBase.followUpWindow?.en
@@ -1143,8 +1258,62 @@ export function CustomCardDialog({
       orderInputRef.current?.focus()
       return
     }
+
+    const cleanBed = doctorBedLabel.trim()
+    if (initialMode === "doctor" && cleanBed.length > 0 && (cleanBed.length < 2 || cleanBed.length > 40)) {
+      setError("Bed / case label must be 2–40 characters.")
+      return
+    }
+
     const result = saveCustomCardToStorageWithStatus(customInput, undefined, existingCards)
     onCardsChanged(result.cards, { persisted: result.persisted, savedId: result.savedId })
+
+    if (initialMode === "doctor") {
+      setIsIssuing(true)
+      try {
+        let caseCreated = false
+        let fallbackMemory = false
+        if (cleanBed.length > 0) {
+          const today = getLocalIsoDate()
+          const cleanDoc = doctorDemo.trim()
+          const wcRes = await upsertWardCase({
+            bedCaseLabel: cleanBed,
+            treatingDoctorDemo: cleanDoc.length >= 2 ? cleanDoc : "Doctor Order (Demo)",
+            procedureNote: (useCustomRegimen
+              ? formatCustomRegimenSummary(currentRegimen)
+              : built.template.title
+            ).slice(0, 60),
+            admissionDate: today,
+            dischargeDate: today,
+            assignedTemplateId: built.template.templateId,
+            ...(result.savedId ? { assignedCustomCardId: result.savedId } : {}),
+            assignedCardTitle: built.template.title,
+            followUpStatus: "PENDING",
+          })
+          if (!wcRes.ok) {
+            setError(wcRes.error)
+            setIsIssuing(false)
+            return
+          }
+          caseCreated = true
+          fallbackMemory = wcRes.fallbackMemory
+          const refreshed = await listWardCases()
+          onWardCasesChanged?.(refreshed.cases)
+        }
+        onOpenChange(false)
+        onOrderIssued?.({
+          bedLabel: cleanBed,
+          cardTitle: built.template.title,
+          persisted: result.persisted,
+          caseCreated,
+          fallbackMemory,
+        })
+      } finally {
+        setIsIssuing(false)
+      }
+      return
+    }
+
     onOpenChange(false)
     onSelectTemplate(built.template)
   }
@@ -1153,18 +1322,212 @@ export function CustomCardDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
+        onOpenAutoFocus={
+          initialMode === "doctor"
+            ? e => {
+                e.preventDefault()
+                dictationInputRef.current?.focus()
+              }
+            : undefined
+        }
         className="max-h-[90dvh] overflow-y-auto border-[#D8E2EF] bg-[#FFFFFF] text-[#07164D] sm:max-w-2xl"
       >
         <DialogHeader>
           <DialogTitle className="text-xl font-bold text-[#07164D]">
-            Create custom ward card
+            {initialMode === "doctor" ? "Doctor Order (Wispr) · Ward Handoff" : "Create custom ward card"}
           </DialogTitle>
           <DialogDescription className="text-sm text-[#07164D]/85">
             Dictate directly into any field with Wispr Flow or type manually (non-PHI demo details only).
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <form onSubmit={e => void handleSubmit(e)} noValidate className="space-y-4">
+          {initialMode === "doctor" && (
+            <section
+              aria-label="Doctor Discharge Order · Wispr Flow"
+              className="space-y-3 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] p-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Mic className="size-4 text-[#0E3AD9]" aria-hidden="true" />
+                  <label
+                    htmlFor="doctor-wispr-dictation"
+                    className="font-[family-name:var(--font-evidence)] text-xs font-bold uppercase tracking-[0.04em] text-[#0E3AD9]"
+                  >
+                    Doctor Discharge Order · Wispr Flow
+                  </label>
+                </div>
+                <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
+                  {dictationText.length}/500
+                </span>
+              </div>
+
+              <textarea
+                ref={dictationInputRef}
+                id="doctor-wispr-dictation"
+                aria-label="Dictate discharge order with Wispr Flow"
+                maxLength={500}
+                rows={2}
+                value={dictationText}
+                onChange={e => {
+                  setDictationText(e.target.value)
+                  setAppliedFeedback(null)
+                  if (error) setError(null)
+                }}
+                placeholder="Speak with Wispr Flow: e.g., Metformin 500mg, 1-0-1 after food, stop old 250mg strip, follow up in 7 days, Bed 14"
+                className="min-h-20 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] placeholder:text-[#07164D]/55 focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+              />
+
+              {parsedDictation && (
+                <div className="space-y-2">
+                  {parsedDictation.status === "UNRECOGNIZED" ? (
+                    <p
+                      role="status"
+                      className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#07164D]"
+                    >
+                      Couldn&apos;t parse shorthand — fill the manual fields below.
+                    </p>
+                  ) : (
+                    <>
+                      {parsedDictation.status === "CONFLICT" && (
+                        <div
+                          role="status"
+                          className="flex items-start gap-2 rounded-[var(--radius-inset)] border border-[#D8E2EF] border-l-4 border-l-[#D97706] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#07164D]"
+                        >
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[#D97706]" aria-hidden="true" />
+                          <span>
+                            Conflicting timing/frequency detected — select the intended option below (
+                            {parsedDictation.conflicts.join(", ")}).
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {parsedDictation.extracted.title && (
+                          <span className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-bold text-[#07164D]">
+                            Drug: {parsedDictation.extracted.title}
+                          </span>
+                        )}
+                        {parsedDictation.extracted.doseUnits !== undefined && (
+                          <span className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-bold text-[#07164D]">
+                            Dose: {parsedDictation.extracted.doseUnits}{" "}
+                            {parsedDictation.extracted.route === "DROPS"
+                              ? "drop"
+                              : parsedDictation.extracted.route === "INHALER"
+                                ? "puff"
+                                : "tablet"}
+                          </span>
+                        )}
+                        {parsedDictation.extracted.timing && (
+                          <span className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-bold text-[#07164D]">
+                            Timing:{" "}
+                            {parsedDictation.extracted.timing === "AFTER_FOOD"
+                              ? "After meal (PC)"
+                              : parsedDictation.extracted.timing === "BEDTIME"
+                                ? "Bedtime (HS)"
+                                : "Before meal (AC)"}
+                          </span>
+                        )}
+                        {parsedDictation.extracted.frequencyPerDay !== undefined && (
+                          <span className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-bold text-[#07164D]">
+                            Freq: {parsedDictation.extracted.frequencyPerDay}× daily
+                          </span>
+                        )}
+                        {parsedDictation.extracted.medicationChange === "STOP_OLD_MED" && (
+                          <span className="rounded-[var(--radius-inset)] border border-[#D97706]/40 bg-[#FFF8E6] px-2 py-0.5 text-[11px] font-bold text-[#07164D]">
+                            STOP OLD MED
+                          </span>
+                        )}
+                        {parsedDictation.extracted.followUpWindowEn && (
+                          <span className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-semibold text-[#07164D]">
+                            Follow-up: {parsedDictation.extracted.followUpWindowEn}
+                          </span>
+                        )}
+                        {parsedDictation.extracted.suggestedBedLabel && (
+                          <span className="rounded-[var(--radius-inset)] border border-[#0E3AD9]/30 bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-bold text-[#0E3AD9]">
+                            Bed: {parsedDictation.extracted.suggestedBedLabel}
+                          </span>
+                        )}
+                        {parsedDictation.status === "PARTIAL" &&
+                          parsedDictation.missingFields.map(field => (
+                            <span
+                              key={field}
+                              className="rounded-[var(--radius-inset)] border border-[#D97706] bg-[#FFF8E6] px-2 py-0.5 text-[11px] font-bold text-[#07164D]"
+                            >
+                              Missing: {field}
+                            </span>
+                          ))}
+                      </div>
+
+                      {parsedDictation.status !== "CONFLICT" && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          {parsedDictation.status === "PARTIAL" ? (
+                            <span className="text-xs font-semibold text-[#07164D]">
+                              Select missing fields below
+                            </span>
+                          ) : (
+                            <span className="text-xs font-semibold text-[#059669]">
+                              Ready to populate structured ward card
+                            </span>
+                          )}
+                          <Button
+                            type="button"
+                            onClick={handleApplyDictatedOrder}
+                            className="min-h-11 rounded-[var(--control-radius)] bg-[#0E3AD9] px-4 text-xs font-bold text-[#FFFFFF] hover:bg-[#0B2EB0]"
+                          >
+                            Apply to card
+                          </Button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {appliedFeedback && (
+                <p role="status" className="text-xs font-semibold text-[#0E3AD9]">
+                  {appliedFeedback}
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 border-t border-[#D8E2EF] pt-2.5 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor="doctor-bed-label" className="text-xs font-bold text-[#07164D]">
+                    Bed / Case Label (Demo)
+                  </label>
+                  <input
+                    id="doctor-bed-label"
+                    type="text"
+                    aria-label="Bed / Case Label (Demo)"
+                    maxLength={40}
+                    value={doctorBedLabel}
+                    onChange={e => {
+                      setDoctorBedLabel(e.target.value)
+                      setBedLabelDirty(true)
+                      if (error) setError(null)
+                    }}
+                    placeholder="e.g., Bed 14"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="doctor-doctor-demo" className="text-xs font-bold text-[#07164D]">
+                    Treating Doctor (Demo)
+                  </label>
+                  <input
+                    id="doctor-doctor-demo"
+                    type="text"
+                    aria-label="Treating Doctor (Demo)"
+                    maxLength={40}
+                    value={doctorDemo}
+                    onChange={e => setDoctorDemo(e.target.value)}
+                    placeholder="e.g., Dr. Rao · Unit 1"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              </div>
+            </section>
+          )}
           {/* 1. Clinical Safety Protocol */}
           <fieldset className="space-y-2">
             <legend
@@ -1604,8 +1967,8 @@ export function CustomCardDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" className="primary-action min-h-12 px-5 font-bold">
-              Start with this card
+            <Button type="submit" disabled={isIssuing} className="primary-action min-h-12 px-5 font-bold">
+              {initialMode === "doctor" ? "Issue to Nurse Desk" : "Start with this card"}
             </Button>
           </DialogFooter>
         </form>

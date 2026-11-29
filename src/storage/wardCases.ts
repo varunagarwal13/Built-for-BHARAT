@@ -16,6 +16,8 @@ export interface WardCaseRecord {
   admissionDate: string
   dischargeDate: string
   assignedTemplateId: TemplateId
+  assignedCustomCardId?: string
+  assignedCardTitle?: string
   followUpStatus: WardCaseFollowUpStatus
   lastReceiptId?: string
   updatedAt: string
@@ -29,6 +31,8 @@ export interface UpsertWardCaseInput {
   admissionDate: string
   dischargeDate: string
   assignedTemplateId: TemplateId
+  assignedCustomCardId?: string
+  assignedCardTitle?: string
   followUpStatus?: WardCaseFollowUpStatus
   lastReceiptId?: string
 }
@@ -150,6 +154,8 @@ export function validateWardCaseInput(
   const cleanCaseId = stripControlChars(input.caseId ?? "").trim()
   const caseId = cleanCaseId.length > 0 ? cleanCaseId.slice(0, 64) : generateCaseId()
   const cleanLastReceiptId = stripControlChars(input.lastReceiptId ?? "").trim()
+  const cleanCustomCardId = stripControlChars(input.assignedCustomCardId ?? "").trim().slice(0, 64)
+  const cleanAssignedCardTitle = stripControlChars(input.assignedCardTitle ?? "").trim().slice(0, 60)
 
   const record: WardCaseRecord = {
     caseId,
@@ -159,6 +165,8 @@ export function validateWardCaseInput(
     admissionDate,
     dischargeDate,
     assignedTemplateId: input.assignedTemplateId,
+    ...(cleanCustomCardId.length > 0 ? { assignedCustomCardId: cleanCustomCardId } : {}),
+    ...(cleanAssignedCardTitle.length > 0 ? { assignedCardTitle: cleanAssignedCardTitle } : {}),
     followUpStatus,
     ...(cleanLastReceiptId.length > 0 ? { lastReceiptId: cleanLastReceiptId.slice(0, 64) } : {}),
     updatedAt: new Date().toISOString(),
@@ -187,6 +195,10 @@ function isValidStoredWardCase(item: unknown): item is WardCaseRecord {
     c.dischargeDate >= c.admissionDate &&
     typeof c.assignedTemplateId === "string" &&
     VALID_TEMPLATE_IDS.has(c.assignedTemplateId as TemplateId) &&
+    (c.assignedCustomCardId === undefined ||
+      (typeof c.assignedCustomCardId === "string" && c.assignedCustomCardId.length <= 64)) &&
+    (c.assignedCardTitle === undefined ||
+      (typeof c.assignedCardTitle === "string" && c.assignedCardTitle.length <= 60)) &&
     typeof c.followUpStatus === "string" &&
     VALID_FOLLOW_UP_STATUSES.has(c.followUpStatus as WardCaseFollowUpStatus) &&
     typeof c.updatedAt === "string"

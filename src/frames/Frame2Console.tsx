@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Archive, ArrowLeft, ArrowRight, ClipboardList, Download, Droplets, FileCheck2, Mic, Pill, Plus, ShieldCheck, Trash2, Upload } from "lucide-react"
+import { Archive, ArrowLeft, ArrowRight, ClipboardList, Download, Droplets, FileCheck2, Mic, Pill, Plus, ShieldCheck, Stethoscope, Trash2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CaseContext, Preset, Template, TemplateId, ViewRole } from "../domain/contracts"
 import { SEED } from "../domain/parser"
@@ -86,6 +86,7 @@ export function Frame2Console({
   viewRole,
   nurseIdDemo,
   handoffTemplateId,
+  handoffTemplate,
   caseContext,
   notice,
   onSetTab,
@@ -104,13 +105,22 @@ export function Frame2Console({
   viewRole: ViewRole
   nurseIdDemo: string
   handoffTemplateId: TemplateId | null
+  handoffTemplate: Template | null
   caseContext: CaseContext
   notice: string | null
   onSetTab: (tab: "LIVE" | "EVALUATOR") => void
   onSetViewRole: (viewRole: ViewRole) => void
   onSetNurseIdDemo: (value: string) => void
-  onStartCaseInNurseDesk: (wardCase: WardCaseRecord, template: Template) => void
-  onHandoffCaseToPatient: (wardCase: WardCaseRecord) => void
+  onStartCaseInNurseDesk: (
+    wardCase: WardCaseRecord,
+    template: Template,
+    notice?: string | null
+  ) => void
+  onHandoffCaseToPatient: (
+    wardCase: WardCaseRecord,
+    template?: Template,
+    notice?: string | null
+  ) => void
   onStartPatientHandoffRehearsal: (template: Template) => void
   onSelectTemplate: (template: Template) => void
   onSelectPreset: (preset: Preset, template: Template) => void
@@ -123,7 +133,9 @@ export function Frame2Console({
   const wardCasesTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [wardCases, setWardCases] = useState<WardCaseRecord[]>([])
   const [customDialogOpen, setCustomDialogOpen] = useState(false)
+  const [customDialogMode, setCustomDialogMode] = useState<"custom" | "doctor">("custom")
   const customCardTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const doctorOrderTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [initialCustomState] = useState(() => loadSavedCustomCardsWithStatus())
   const [savedCustomCards, setSavedCustomCards] = useState<SavedCustomCardEntry[]>(
     initialCustomState.cards
@@ -132,6 +144,7 @@ export function Frame2Console({
   const [storageNotice, setStorageNotice] = useState<string | null>(
     initialCustomState.storageAvailable ? null : STORAGE_UNAVAILABLE_NOTICE
   )
+  const [doctorNotice, setDoctorNotice] = useState<string | null>(null)
   const [packFeedback, setPackFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null)
   const packFileInputRef = useRef<HTMLInputElement | null>(null)
   useReportShellFrame("F2")
@@ -163,8 +176,40 @@ export function Frame2Console({
   const handleCustomDialogChange = (open: boolean) => {
     setCustomDialogOpen(open)
     if (!open) {
-      requestAnimationFrame(() => customCardTriggerRef.current?.focus())
+      const targetRef = customDialogMode === "doctor" ? doctorOrderTriggerRef : customCardTriggerRef
+      requestAnimationFrame(() => targetRef.current?.focus())
     }
+  }
+
+  const resolveWardCaseTemplate = (
+    wardCase: WardCaseRecord
+  ): { template: Template; notice: string | null } => {
+    const baseTemplate =
+      SEED.templates.find(t => t.templateId === wardCase.assignedTemplateId) ?? SEED.templates[0]
+    if (!wardCase.assignedCustomCardId) {
+      return { template: baseTemplate, notice: null }
+    }
+    const latestRead = loadSavedCustomCardsWithStatus()
+    const cardPool = latestRead.storageAvailable
+      ? latestRead.cards
+      : latestRead.cards.length > 0
+        ? latestRead.cards
+        : savedCustomCards
+    const match = cardPool.find(c => c.id === wardCase.assignedCustomCardId)
+    if (!match) {
+      return {
+        template: baseTemplate,
+        notice: "Custom card unavailable — opened base protocol instead.",
+      }
+    }
+    const resolved = resolveSavedCustomTemplate(match)
+    if (!isCustomOrderConsistentWithProtocol(resolved)) {
+      return {
+        template: baseTemplate,
+        notice: "Custom card unavailable — opened base protocol instead.",
+      }
+    }
+    return { template: resolved, notice: null }
   }
 
   const handleRemoveCustomCard = (id: string) => {
@@ -230,79 +275,99 @@ export function Frame2Console({
         <ClinicalStepper
           activeStep={1}
           actions={
-            <>
-              {viewRole === "NURSE" && (
-                <>
-                  <NurseMotionButton
-                    buttonRef={wardCasesTriggerRef}
-                    type="button"
-                    variant="outline"
-                    onClick={() => setCasesOpen(true)}
-                    icon={<ClipboardList className="size-4" />}
-                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                  >
-                    {`Ward Cases (${wardCases.length})`}
-                  </NurseMotionButton>
-                  <NurseMotionButton
-                    buttonRef={receiptsTriggerRef}
-                    type="button"
-                    variant="outline"
-                    onClick={() => setReceiptsOpen(true)}
-                    icon={<Archive className="size-4" />}
-                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                  >
-                    Saved receipts
-                  </NurseMotionButton>
-                </>
-              )}
-              <NurseMotionButton
+            viewRole === "PATIENT" ? (
+              <Button
                 type="button"
                 variant="outline"
-                onClick={onGoHome}
-                icon={<ArrowLeft className="size-4" />}
-                className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                aria-label="Return to Nurse Desk"
+                onClick={() => onSetViewRole("NURSE")}
+                className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 text-sm font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
               >
-                Home
-              </NurseMotionButton>
-            </>
+                Clinician Exit
+              </Button>
+            ) : (
+              <>
+                <NurseMotionButton
+                  buttonRef={doctorOrderTriggerRef}
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setCustomDialogMode("doctor")
+                    setCustomDialogOpen(true)
+                  }}
+                  icon={<Stethoscope className="size-4" />}
+                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                >
+                  Doctor Order (Wispr)
+                </NurseMotionButton>
+                <NurseMotionButton
+                  buttonRef={wardCasesTriggerRef}
+                  type="button"
+                  variant="outline"
+                  onClick={() => setCasesOpen(true)}
+                  icon={<ClipboardList className="size-4" />}
+                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                >
+                  {`Ward Cases (${wardCases.length})`}
+                </NurseMotionButton>
+                <NurseMotionButton
+                  buttonRef={receiptsTriggerRef}
+                  type="button"
+                  variant="outline"
+                  onClick={() => setReceiptsOpen(true)}
+                  icon={<Archive className="size-4" />}
+                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                >
+                  Saved receipts
+                </NurseMotionButton>
+                <NurseMotionButton
+                  type="button"
+                  variant="outline"
+                  onClick={onGoHome}
+                  icon={<ArrowLeft className="size-4" />}
+                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                >
+                  Home
+                </NurseMotionButton>
+              </>
+            )
           }
         />
 
-        {/* Dual-view toggle & compact demo Nurse ID strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            role="tablist"
-            aria-label="Workspace view"
-            className="surface-context inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] p-1"
-          >
-            {(
-              [
-                { id: "NURSE", label: "Nurse Desk" },
-                { id: "PATIENT", label: "Patient View" },
-              ] as const
-            ).map(roleTab => {
-              const active = viewRole === roleTab.id
-              return (
-                <button
-                  key={roleTab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onSetViewRole(roleTab.id)}
-                  className={cn(
-                    "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
-                    active
-                      ? "console-tab-active"
-                      : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
-                  )}
-                >
-                  {roleTab.label}
-                </button>
-              )
-            })}
-          </div>
+        {viewRole === "NURSE" && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Workspace view"
+              className="surface-context inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] p-1"
+            >
+              {(
+                [
+                  { id: "NURSE", label: "Nurse Desk" },
+                  { id: "PATIENT", label: "Patient View" },
+                ] as const
+              ).map(roleTab => {
+                const active = viewRole === roleTab.id
+                return (
+                  <button
+                    key={roleTab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => onSetViewRole(roleTab.id)}
+                    className={cn(
+                      "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
+                      active
+                        ? "console-tab-active"
+                        : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
+                    )}
+                  >
+                    {roleTab.label}
+                  </button>
+                )
+              })}
+            </div>
 
-          {viewRole === "NURSE" && (
             <div className="flex flex-wrap items-center gap-2 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-1">
               <label htmlFor="f2-nurse-id-demo" className="text-xs font-bold text-[#07164D]/85">
                 Nurse ID (Demo)
@@ -318,12 +383,13 @@ export function Frame2Console({
                 className="min-h-10 w-28 bg-transparent text-sm font-semibold text-[#07164D] placeholder:text-[#07164D]/45 focus-visible:outline-[2px] focus-visible:outline-[#0E3AD9]"
               />
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {viewRole === "PATIENT" ? (
           (() => {
             const assignedTemplate =
+              handoffTemplate ??
               SEED.templates.find(t => t.templateId === (handoffTemplateId ?? "morning_tablet")) ??
               SEED.templates[0]
             return (
@@ -378,7 +444,9 @@ export function Frame2Console({
                       <div>
                         <dt className="font-semibold text-[#07164D]/80">Dose</dt>
                         <dd className="font-bold">
-                          {humanizeSummary(DOSE_SUMMARY_LABELS, assignedTemplate.expected.dose_qty)}
+                          {assignedTemplate.customRegimen
+                            ? `${humanizeSummary(DOSE_SUMMARY_LABELS, assignedTemplate.expected.dose_qty)} · ${assignedTemplate.customRegimen.frequencyPerDay}× daily`
+                            : humanizeSummary(DOSE_SUMMARY_LABELS, assignedTemplate.expected.dose_qty)}
                         </dd>
                       </div>
                       <div>
@@ -398,7 +466,7 @@ export function Frame2Console({
                       </div>
                     </dl>
 
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <div className="pt-1">
                       <NurseMotionButton
                         type="button"
                         onClick={() => onStartPatientHandoffRehearsal(assignedTemplate)}
@@ -407,14 +475,6 @@ export function Frame2Console({
                       >
                         Start teach-back
                       </NurseMotionButton>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => onSetViewRole("NURSE")}
-                        className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                      >
-                        Switch to Nurse Desk
-                      </Button>
                     </div>
                   </div>
                 </section>
@@ -473,12 +533,12 @@ export function Frame2Console({
           />
         </div>
 
-        {notice && (
+        {(notice || doctorNotice) && (
           <div
             role="status"
-            className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#D97706] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#07164D]"
+            className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#059669] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#07164D]"
           >
-            {notice}
+            {doctorNotice || notice}
           </div>
         )}
 
@@ -669,7 +729,10 @@ export function Frame2Console({
                     buttonRef={customCardTriggerRef}
                     type="button"
                     variant="outline"
-                    onClick={() => setCustomDialogOpen(true)}
+                    onClick={() => {
+                      setCustomDialogMode("custom")
+                      setCustomDialogOpen(true)
+                    }}
                     icon={<Plus className="size-4" />}
                     className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
                   >
@@ -754,13 +817,15 @@ export function Frame2Console({
           <WardCasesDialog
             open={casesOpen}
             onOpenChange={handleCasesChange}
+            savedCustomCards={savedCustomCards}
             onStartNurseCase={wardCase => {
-              const tmpl =
-                SEED.templates.find(t => t.templateId === wardCase.assignedTemplateId) ??
-                SEED.templates[0]
-              onStartCaseInNurseDesk(wardCase, tmpl)
+              const { template, notice: fallbackNotice } = resolveWardCaseTemplate(wardCase)
+              onStartCaseInNurseDesk(wardCase, template, fallbackNotice)
             }}
-            onHandToPatient={onHandoffCaseToPatient}
+            onHandToPatient={wardCase => {
+              const { template, notice: fallbackNotice } = resolveWardCaseTemplate(wardCase)
+              onHandoffCaseToPatient(wardCase, template, fallbackNotice)
+            }}
             onCasesChanged={setWardCases}
           />
 
@@ -772,6 +837,7 @@ export function Frame2Console({
 
           <CustomCardDialog
             open={customDialogOpen}
+            initialMode={customDialogMode}
             onOpenChange={handleCustomDialogChange}
             onSelectTemplate={onSelectTemplate}
             existingCards={savedCustomCards}
@@ -779,6 +845,13 @@ export function Frame2Console({
               setSavedCustomCards(cards)
               setSelectedCustomCardId(meta.savedId)
               setStorageNotice(meta.persisted ? null : STORAGE_UNAVAILABLE_NOTICE)
+            }}
+            onWardCasesChanged={setWardCases}
+            onOrderIssued={meta => {
+              setDoctorNotice("Order issued to Nurse Desk — ready in Ward Cases.")
+              if (!meta.persisted) {
+                setStorageNotice(STORAGE_UNAVAILABLE_NOTICE)
+              }
             }}
           />
         </>

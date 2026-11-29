@@ -137,14 +137,12 @@ test.describe("Dual-View Bedside Handoff & Local Ward Cases IndexedDB", () => {
       await expect(bed18Item).toBeVisible()
       await expect(bed18Item.getByText("Dr. Rao · Unit 1", { exact: false })).toBeVisible()
 
-      // Hand to Patient -> switches cleanly to clean Patient View showing only Bed 18
+      // Hand to Patient -> switches cleanly to isolated Patient View showing only Bed 18
       await bed18Item.getByRole("button", { name: "Hand to Patient", exact: true }).click()
       await expect(reloadedDialog).toBeHidden()
 
-      await expect(page.getByRole("tab", { name: "Patient View", exact: true })).toHaveAttribute(
-        "aria-selected",
-        "true"
-      )
+      await expect(page.getByRole("tablist", { name: "Workspace view" })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Return to Nurse Desk" })).toBeVisible()
       await expect(page.getByRole("heading", { name: "Assigned discharge card", exact: true })).toBeVisible()
       await expect(page.getByText("Bed 18 · Demo Case", { exact: true })).toBeVisible()
       await expect(page.getByText("Dr. Rao · Unit 1", { exact: true })).toBeVisible()
