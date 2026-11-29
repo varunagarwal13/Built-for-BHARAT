@@ -368,4 +368,173 @@ test.describe("NABH ACC-12/13, AHRQ Show-Me, CSV Audit, 1080x1350 LAMA PNG & Bac
     expect(afterBack.pauses).toBeGreaterThan(beforeBack.pauses)
     expect(afterBack.cancels).toBeGreaterThan(beforeBack.cancels)
   })
+
+  test("4. Custom Ward Card Creator (Wispr NABH metadata, reload, F3/F6/PNG propagation, Ward Pack export/import, delete)", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(createMockAsrInitScript([]), [
+      "aadhi goli subah khali pet, double dose nahi leni",
+      "abhi nahi loongi, nurse se poochhungi",
+    ])
+
+    await page.goto("http://localhost:3000/console")
+    await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+
+    await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
+    await expect(
+      page.getByText("Dictate directly into any field with Wispr Flow or type manually (non-PHI demo details only).")
+    ).toBeVisible()
+
+    await page
+      .getByLabel("Ward card title (English)", { exact: true })
+      .fill("Pantoprazole 40mg (Empty Stomach)")
+    await page.getByLabel("Ward card title (Hindi, optional)", { exact: true }).fill("पैंटोप्राज़ोल 40mg")
+    await page.getByLabel("Medication change status", { exact: true }).selectOption("STOP_OLD_MED")
+    await page.getByLabel("Stopped medicine note (Hindi)", { exact: true }).fill("पुरानी 20mg गोली बंद करें")
+    await page.getByLabel("Stopped medicine note (English)", { exact: true }).fill("Stop prior 20mg strip")
+    await page.getByLabel("Red-flag warning (Hindi)", { exact: true }).fill("तेज पेट दर्द हो तो तुरंत आएं")
+    await page.getByLabel("Red-flag warning (English)", { exact: true }).fill("Return for black stools")
+    await page.getByLabel("Follow-up window (English)", { exact: true }).fill("OPD review in 5 days")
+    await page.getByLabel("24/7 Ward Helpline", { exact: true }).fill("1800-111-4040")
+    await page.getByLabel("Show-Me check (AHRQ)", { exact: true }).check()
+
+    await page.getByRole("button", { name: "Start with this card", exact: true }).click()
+
+    // F3 displays custom card title cleanly
+    await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
+    await expect(
+      page.getByRole("heading", { name: "Pantoprazole 40mg (Empty Stomach) v1", exact: true })
+    ).toBeVisible()
+
+    // Return to F2 and reload to verify localStorage persistence across reload
+    await page.getByRole("button", { name: "Choose another card", exact: true }).click()
+    await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+
+    await page.reload()
+    await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+    const customRow = page.locator('[data-custom-card-row="true"]', {
+      hasText: "Pantoprazole 40mg (Empty Stomach)",
+    })
+    await expect(customRow).toBeVisible()
+    await expect(customRow.getByText("Custom", { exact: true })).toBeVisible()
+
+    // Export Ward Protocol Pack (.json)
+    const [packDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Export Pack (.json)", exact: true }).click(),
+    ])
+    const packOut = testInfo.outputPath("ward-pack.json")
+    await packDownload.saveAs(packOut)
+    const packParsed = JSON.parse(fs.readFileSync(packOut, "utf8"))
+    expect(packParsed.schema).toBe("samajh-ward-pack-v1")
+    expect(packParsed.cards[0].title).toBe("Pantoprazole 40mg (Empty Stomach)")
+    expect(packParsed.cards[0].requiresShowMeCheck).toBe(true)
+    expect(packParsed.cards[0].stoppedMedicineNote.en).toBe("Stop prior 20mg strip")
+    expect(packParsed.cards[0].redFlagWarning.en).toBe("Return for black stools")
+
+    // Select custom card -> complete rehearsal -> verify Show-Me propagates to F6 and exports 1080x1350 PNG
+    await customRow.getByRole("button", { name: "Pantoprazole 40mg (Empty Stomach)", exact: true }).click()
+    await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
+    await page.getByRole("radio", { name: "Elder Self", exact: true }).click()
+    await page.getByRole("checkbox", { name: "Allow browser speech for this sample", exact: true }).check()
+    await page.getByRole("button", { name: "Start practice", exact: true }).click()
+
+    await page.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
+    await expect(page.getByText("aadhi goli subah khali pet", { exact: false })).toBeVisible()
+    await page.getByRole("button", { name: "Jawab poora", exact: true }).click()
+    await page.getByRole("button", { name: "Agla sawaal", exact: true }).click()
+
+    await page.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
+    await expect(page.getByText("abhi nahi loongi", { exact: false })).toBeVisible()
+    await page.getByRole("button", { name: "Jawab poora", exact: true }).click()
+    await expect(page.locator('main[data-frame="F5"]')).toHaveAttribute("data-voice-state", "b_review")
+    await page.waitForTimeout(250)
+    await page.getByRole("button", { name: "Prepare reminder", exact: true }).click()
+    await page.getByRole("button", { name: "Continue without clip", exact: true }).click()
+    await page.getByRole("button", { name: "Decline recording", exact: true }).click()
+
+    await expect(page.locator('main[data-frame="F6"]')).toHaveAttribute("data-voice-state", "nurse_review")
+    await expect(page.getByText("Show-Me check (AHRQ)")).toBeVisible()
+    await page.getByRole("radio", { name: "Observed safely", exact: true }).click()
+    await page.getByRole("checkbox", { name: "I checked the answers", exact: true }).check()
+    await page.getByRole("button", { name: "Approve & Seal", exact: true }).click()
+
+    await expect(page.locator('main[data-frame="F7"]')).toHaveAttribute("data-voice-state", "closed")
+    const [pngDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Download family card", exact: true }).click(),
+    ])
+    const customPngPath = testInfo.outputPath("custom-card-1080x1350.png")
+    await pngDownload.saveAs(customPngPath)
+    const pngBuf = fs.readFileSync(customPngPath)
+    expect(pngBuf.readUInt32BE(16)).toBe(1080)
+    expect(pngBuf.readUInt32BE(20)).toBe(1350)
+
+    // Return to F2, delete custom card, verify built-in 3 cards + Saved receipts remain intact, then test Import Pack
+    await page.getByRole("button", { name: "New rehearsal", exact: true }).click()
+    await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+
+    await page.getByRole("button", { name: "Remove custom card Pantoprazole 40mg (Empty Stomach)", exact: true }).click()
+    await expect(customRow).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Morning tablet", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Eye-drop card", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Maternity discharge card", exact: true })).toBeVisible()
+
+    // Sealed receipt survives deletion of the custom card
+    await page.getByRole("button", { name: "Saved receipts", exact: true }).click()
+    await expect(page.getByRole("dialog").getByText("Pantoprazole 40mg (Empty Stomach)")).toBeVisible()
+    await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click()
+
+    // Reject oversized (>256 KB) and non-JSON files before re-importing valid pack (verifies input reset)
+    const importInput = page.getByLabel("Import Ward Protocol Pack (.json)", { exact: true })
+    const badTxtPath = testInfo.outputPath("not-json.txt")
+    fs.writeFileSync(badTxtPath, "plain text")
+    await importInput.setInputFiles(badTxtPath)
+    await expect(page.getByRole("alert")).toContainText("valid .json")
+
+    const hugeJsonPath = testInfo.outputPath("oversized.json")
+    fs.writeFileSync(hugeJsonPath, "x".repeat(256 * 1024 + 16))
+    await importInput.setInputFiles(hugeJsonPath)
+    await expect(page.getByRole("alert")).toContainText("256 KB")
+
+    // Re-import exported pack on same input after failed attempts
+    await importInput.setInputFiles(packOut)
+    await expect(customRow).toBeVisible()
+    await expect(page.getByText(/Imported 1 custom ward card/)).toBeVisible()
+  })
+
+  test("5. Module-level session store retains custom card across F2 -> F3 -> F2 unmount/remount when localStorage throws", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        get() {
+          throw new DOMException("Storage access denied", "SecurityError")
+        },
+      })
+    })
+
+    await page.goto("http://localhost:3000/console")
+    await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+    await expect(page.getByText("Browser storage unavailable — kept for this session only.")).toBeVisible()
+
+    await page.getByRole("button", { name: "Create custom ward card", exact: true }).click()
+    await page.getByLabel("Ward card title (English)", { exact: true }).fill("Session Fallback Med")
+    await page.getByRole("button", { name: "Start with this card", exact: true }).click()
+
+    // Unmounts Frame2Console cleanly when entering F3
+    await expect(page.locator('main[data-frame="F3"]')).toHaveAttribute("data-voice-state", "setup")
+    await expect(page.getByRole("heading", { name: "Session Fallback Med v1", exact: true })).toBeVisible()
+
+    // Remounts Frame2Console on F3 -> F2 and preserves session card + notice
+    await page.getByRole("button", { name: "Choose another card", exact: true }).click()
+    await expect(page.locator('main[data-frame="F2"]')).toHaveAttribute("data-voice-state", "setup")
+    await expect(page.getByText("Browser storage unavailable — kept for this session only.")).toBeVisible()
+    await expect(
+      page.locator('[data-custom-card-row="true"]', { hasText: "Session Fallback Med" })
+    ).toBeVisible()
+  })
 })

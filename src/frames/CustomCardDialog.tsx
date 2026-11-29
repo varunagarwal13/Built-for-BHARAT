@@ -9,22 +9,64 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import type { Template, TemplateId } from "../domain/contracts"
+import type {
+  BilingualNote,
+  MedicationChange,
+  Template,
+  TemplateId,
+} from "../domain/contracts"
 import { SEED } from "../domain/parser"
 import { cn } from "@/lib/utils"
 
 export const CUSTOM_CARDS_STORAGE_KEY = "samajh_custom_cards_v1"
 export const MAX_SAVED_CUSTOM_CARDS = 5
+export const MAX_WARD_PACK_CARDS = 25
+export const MAX_WARD_PACK_BYTES = 256 * 1024
+export const WARD_PACK_SCHEMA = "samajh-ward-pack-v1" as const
+export const STORAGE_UNAVAILABLE_NOTICE = "Browser storage unavailable — kept for this session only."
+
 export const CUSTOM_TITLE_MIN = 3
 export const CUSTOM_TITLE_MAX = 60
+export const CUSTOM_TITLE_HI_MAX = 60
 export const CUSTOM_ORDER_MIN = 10
 export const CUSTOM_ORDER_MAX = 180
+export const CUSTOM_STOPPED_NOTE_MAX = 100
+export const CUSTOM_RED_FLAG_MAX = 120
+export const CUSTOM_FOLLOW_UP_MAX = 60
+export const CUSTOM_HELPLINE_MAX = 40
 
 export interface SavedCustomCardEntry {
   id: string
   templateId: TemplateId
   title: string
   order: string
+  titleHi?: string
+  medicationChange?: MedicationChange
+  stoppedMedicineNote?: BilingualNote
+  redFlagWarning?: BilingualNote
+  followUpWindow?: BilingualNote
+  wardHelpline?: string
+  requiresShowMeCheck?: boolean
+  fromPack?: boolean
+}
+
+export interface CustomWardTemplateInput {
+  templateId: TemplateId
+  title: string
+  order: string
+  titleHi?: string
+  medicationChange?: MedicationChange
+  stoppedMedicineNote?: BilingualNote
+  redFlagWarning?: BilingualNote
+  followUpWindow?: BilingualNote
+  wardHelpline?: string
+  requiresShowMeCheck?: boolean
+}
+
+export interface WardProtocolPackV1 {
+  schema: typeof WARD_PACK_SCHEMA
+  exportedAt: string
+  cards: SavedCustomCardEntry[]
 }
 
 export const PROTOCOL_OPTIONS: ReadonlyArray<{
@@ -50,6 +92,7 @@ export const PROTOCOL_OPTIONS: ReadonlyArray<{
 ]
 
 const VALID_PROTOCOL_IDS = new Set<TemplateId>(["morning_tablet", "eye_drop", "maternity_label"])
+const VALID_MED_CHANGES = new Set<MedicationChange>(["NEW", "DOSE_CHANGED", "STOP_OLD_MED"])
 
 function sanitizePlainField(raw: string, maxLength: number): string {
   // Strip ASCII control characters so custom cards render only safe plain text.
@@ -60,15 +103,30 @@ function sanitizePlainField(raw: string, maxLength: number): string {
     .slice(0, maxLength)
 }
 
+function sanitizeOptionalBilingualNote(
+  raw: unknown,
+  maxLength: number
+): BilingualNote | null | undefined {
+  if (raw === undefined) return undefined
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const note = raw as { hi?: unknown; en?: unknown }
+  const cleanHi = typeof note.hi === "string" ? sanitizePlainField(note.hi, maxLength) : ""
+  const cleanEn = typeof note.en === "string" ? sanitizePlainField(note.en, maxLength) : ""
+  if (!cleanHi && !cleanEn) return null
+  return { hi: cleanHi || cleanEn, en: cleanEn || cleanHi }
+}
+
 export function getProtocolBaseTemplate(templateId: TemplateId): Template {
   return SEED.templates.find(t => t.templateId === templateId) ?? SEED.templates[0]
 }
 
-export function buildCustomWardTemplate(input: {
-  templateId: TemplateId
-  title: string
-  order: string
-}): { ok: true; template: Template } | { ok: false; error: string; field: "title" | "order" } {
+/**
+ * Construct a verified runtime Template anchored to one of the 3 deterministic parser protocols.
+ * Preserves canonical-JSON compatibility by never writing `undefined` properties onto the Template.
+ */
+export function buildCustomWardTemplate(
+  input: CustomWardTemplateInput
+): { ok: true; template: Template } | { ok: false; error: string; field: "title" | "order" } {
   const safeProtocol: TemplateId = VALID_PROTOCOL_IDS.has(input.templateId)
     ? input.templateId
     : "morning_tablet"
@@ -88,19 +146,200 @@ export function buildCustomWardTemplate(input: {
       error: `Enter a Hindi or Hinglish discharge instruction (at least ${CUSTOM_ORDER_MIN} characters).`,
     }
   }
+
   const base = getProtocolBaseTemplate(safeProtocol)
-  return {
-    ok: true,
-    template: {
-      ...base,
-      title: cleanTitle,
-      order: cleanOrder,
-    },
+  const template: Template = {
+    ...base,
+    title: cleanTitle,
+    order: cleanOrder,
   }
+
+  if (input.titleHi !== undefined) {
+    const cleanTitleHi = sanitizePlainField(input.titleHi, CUSTOM_TITLE_HI_MAX)
+    if (cleanTitleHi) {
+      template.titleHi = cleanTitleHi
+    } else {
+      delete template.titleHi
+    }
+  }
+
+  if (input.medicationChange !== undefined) {
+    if (VALID_MED_CHANGES.has(input.medicationChange)) {
+      template.medicationChange = input.medicationChange
+    }
+  }
+
+  if (template.medicationChange !== "STOP_OLD_MED") {
+    delete template.stoppedMedicineNote
+  } else if (input.stoppedMedicineNote !== undefined) {
+    const cleanStopped = sanitizeOptionalBilingualNote(
+      input.stoppedMedicineNote,
+      CUSTOM_STOPPED_NOTE_MAX
+    )
+    if (cleanStopped) {
+      template.stoppedMedicineNote = cleanStopped
+    } else {
+      delete template.stoppedMedicineNote
+    }
+  }
+
+  if (input.redFlagWarning !== undefined) {
+    const cleanRedFlag = sanitizeOptionalBilingualNote(input.redFlagWarning, CUSTOM_RED_FLAG_MAX)
+    if (cleanRedFlag) {
+      template.redFlagWarning = cleanRedFlag
+    } else {
+      delete template.redFlagWarning
+    }
+  }
+
+  if (input.followUpWindow !== undefined) {
+    const cleanFollowUp = sanitizeOptionalBilingualNote(input.followUpWindow, CUSTOM_FOLLOW_UP_MAX)
+    if (cleanFollowUp) {
+      template.followUpWindow = cleanFollowUp
+    } else {
+      delete template.followUpWindow
+    }
+  }
+
+  if (input.wardHelpline !== undefined) {
+    const cleanHelpline = sanitizePlainField(input.wardHelpline, CUSTOM_HELPLINE_MAX)
+    if (cleanHelpline) {
+      template.wardHelpline = cleanHelpline
+    } else {
+      delete template.wardHelpline
+    }
+  }
+
+  if (typeof input.requiresShowMeCheck === "boolean") {
+    template.requiresShowMeCheck = input.requiresShowMeCheck
+  } else if (base.requiresShowMeCheck !== undefined) {
+    template.requiresShowMeCheck = base.requiresShowMeCheck
+  }
+
+  return { ok: true, template }
+}
+
+function buildEntryFromTemplate(
+  id: string,
+  template: Template,
+  explicit?: Partial<CustomWardTemplateInput>
+): SavedCustomCardEntry {
+  const entry: SavedCustomCardEntry = {
+    id,
+    templateId: template.templateId,
+    title: template.title,
+    order: template.order,
+  }
+  if (template.titleHi) entry.titleHi = template.titleHi
+  if (template.medicationChange) entry.medicationChange = template.medicationChange
+  if (template.stoppedMedicineNote) entry.stoppedMedicineNote = { ...template.stoppedMedicineNote }
+  if (template.redFlagWarning) entry.redFlagWarning = { ...template.redFlagWarning }
+  if (template.followUpWindow) entry.followUpWindow = { ...template.followUpWindow }
+  if (template.wardHelpline) entry.wardHelpline = template.wardHelpline
+  if (typeof explicit?.requiresShowMeCheck === "boolean") {
+    entry.requiresShowMeCheck = explicit.requiresShowMeCheck
+  } else if (typeof template.requiresShowMeCheck === "boolean") {
+    entry.requiresShowMeCheck = template.requiresShowMeCheck
+  }
+  return entry
+}
+
+function sanitizeSavedEntryCandidate(
+  item: unknown,
+  fallbackId?: () => string
+): SavedCustomCardEntry | null {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return null
+  const row = item as Partial<SavedCustomCardEntry>
+  const cleanId =
+    typeof row.id === "string"
+      ? sanitizePlainField(row.id, 48).replace(/[^a-zA-Z0-9_-]/g, "")
+      : ""
+  const resolvedId = cleanId || fallbackId?.() || ""
+  if (!resolvedId || !row.templateId || !VALID_PROTOCOL_IDS.has(row.templateId)) return null
+  if (typeof row.title !== "string" || typeof row.order !== "string") return null
+
+  const cleanTitle = sanitizePlainField(row.title, CUSTOM_TITLE_MAX)
+  const cleanOrder = sanitizePlainField(row.order, CUSTOM_ORDER_MAX)
+  if (cleanTitle.length < CUSTOM_TITLE_MIN || cleanOrder.length < CUSTOM_ORDER_MIN) return null
+
+  const medChange =
+    row.medicationChange && VALID_MED_CHANGES.has(row.medicationChange)
+      ? row.medicationChange
+      : undefined
+  const titleHi =
+    typeof row.titleHi === "string" ? sanitizePlainField(row.titleHi, CUSTOM_TITLE_HI_MAX) : undefined
+  const stoppedNote = sanitizeOptionalBilingualNote(row.stoppedMedicineNote, CUSTOM_STOPPED_NOTE_MAX)
+  const redFlag = sanitizeOptionalBilingualNote(row.redFlagWarning, CUSTOM_RED_FLAG_MAX)
+  const followUp = sanitizeOptionalBilingualNote(row.followUpWindow, CUSTOM_FOLLOW_UP_MAX)
+  const helpline =
+    typeof row.wardHelpline === "string"
+      ? sanitizePlainField(row.wardHelpline, CUSTOM_HELPLINE_MAX)
+      : undefined
+
+  const built = buildCustomWardTemplate({
+    templateId: row.templateId,
+    title: cleanTitle,
+    order: cleanOrder,
+    ...(titleHi !== undefined ? { titleHi } : {}),
+    ...(medChange !== undefined ? { medicationChange: medChange } : {}),
+    ...(stoppedNote !== undefined
+      ? { stoppedMedicineNote: stoppedNote ?? { hi: "", en: "" } }
+      : {}),
+    ...(redFlag !== undefined ? { redFlagWarning: redFlag ?? { hi: "", en: "" } } : {}),
+    ...(followUp !== undefined ? { followUpWindow: followUp ?? { hi: "", en: "" } } : {}),
+    ...(helpline !== undefined ? { wardHelpline: helpline } : {}),
+    ...(typeof row.requiresShowMeCheck === "boolean"
+      ? { requiresShowMeCheck: row.requiresShowMeCheck }
+      : {}),
+  })
+  if (!built.ok) return null
+
+  const normalized: SavedCustomCardEntry = {
+    id: resolvedId,
+    templateId: built.template.templateId,
+    title: built.template.title,
+    order: built.template.order,
+  }
+  if (titleHi) normalized.titleHi = titleHi
+  if (medChange) normalized.medicationChange = medChange
+  if (medChange === "STOP_OLD_MED" && stoppedNote) {
+    normalized.stoppedMedicineNote = stoppedNote
+  } else if (medChange === undefined && row.stoppedMedicineNote !== undefined && stoppedNote) {
+    normalized.stoppedMedicineNote = stoppedNote
+  }
+  if (redFlag) normalized.redFlagWarning = redFlag
+  if (followUp) normalized.followUpWindow = followUp
+  if (helpline) normalized.wardHelpline = helpline
+  if (typeof row.requiresShowMeCheck === "boolean") {
+    normalized.requiresShowMeCheck = row.requiresShowMeCheck
+  }
+  if (row.fromPack === true) {
+    normalized.fromPack = true
+  }
+  return normalized
 }
 
 export function resolveSavedCustomTemplate(entry: SavedCustomCardEntry): Template {
-  const base = getProtocolBaseTemplate(entry.templateId)
+  const base = getProtocolBaseTemplate(
+    VALID_PROTOCOL_IDS.has(entry.templateId) ? entry.templateId : "morning_tablet"
+  )
+  const built = buildCustomWardTemplate({
+    templateId: entry.templateId,
+    title: entry.title,
+    order: entry.order,
+    ...(entry.titleHi !== undefined ? { titleHi: entry.titleHi } : {}),
+    ...(entry.medicationChange !== undefined ? { medicationChange: entry.medicationChange } : {}),
+    ...(entry.stoppedMedicineNote !== undefined
+      ? { stoppedMedicineNote: entry.stoppedMedicineNote }
+      : {}),
+    ...(entry.redFlagWarning !== undefined ? { redFlagWarning: entry.redFlagWarning } : {}),
+    ...(entry.followUpWindow !== undefined ? { followUpWindow: entry.followUpWindow } : {}),
+    ...(entry.wardHelpline !== undefined ? { wardHelpline: entry.wardHelpline } : {}),
+    ...(typeof entry.requiresShowMeCheck === "boolean"
+      ? { requiresShowMeCheck: entry.requiresShowMeCheck }
+      : {}),
+  })
+  if (built.ok) return built.template
   return {
     ...base,
     title: sanitizePlainField(entry.title, CUSTOM_TITLE_MAX) || base.title,
@@ -108,55 +347,117 @@ export function resolveSavedCustomTemplate(entry: SavedCustomCardEntry): Templat
   }
 }
 
-export function loadSavedCustomCards(storage?: Pick<Storage, "getItem">): SavedCustomCardEntry[] {
-  const store = storage ?? (typeof window !== "undefined" ? window.localStorage : undefined)
-  if (!store) return []
-  try {
-    const raw = store.getItem(CUSTOM_CARDS_STORAGE_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    const valid: SavedCustomCardEntry[] = []
-    for (const item of parsed) {
-      if (!item || typeof item !== "object") continue
-      const row = item as Partial<SavedCustomCardEntry>
-      if (
-        typeof row.id !== "string" ||
-        !row.id.trim() ||
-        !row.templateId ||
-        !VALID_PROTOCOL_IDS.has(row.templateId) ||
-        typeof row.title !== "string" ||
-        typeof row.order !== "string"
-      ) {
-        continue
-      }
-      const cleanTitle = sanitizePlainField(row.title, CUSTOM_TITLE_MAX)
-      const cleanOrder = sanitizePlainField(row.order, CUSTOM_ORDER_MAX)
-      if (cleanTitle.length < CUSTOM_TITLE_MIN || cleanOrder.length < CUSTOM_ORDER_MIN) {
-        continue
-      }
-      valid.push({
-        id: row.id,
-        templateId: row.templateId,
-        title: cleanTitle,
-        order: cleanOrder,
-      })
-      if (valid.length >= MAX_SAVED_CUSTOM_CARDS) break
-    }
-    return valid
-  } catch {
-    return []
+let defaultSessionFallbackCards: SavedCustomCardEntry[] = []
+let defaultSessionFallbackActive = false
+const failedStorageInstances = new WeakSet<object>()
+const mockSessionFallbackMap = new WeakMap<object, SavedCustomCardEntry[]>()
+
+/** Reset module-level in-memory fallback state (primarily for isolated tests). */
+export function resetCustomCardSessionMemory(): void {
+  defaultSessionFallbackCards = []
+  defaultSessionFallbackActive = false
+}
+
+function getFallbackList(store: object | undefined): {
+  active: boolean
+  cards: SavedCustomCardEntry[]
+} {
+  if (!store) {
+    return { active: defaultSessionFallbackActive, cards: [...defaultSessionFallbackCards] }
+  }
+  return {
+    active: failedStorageInstances.has(store),
+    cards: [...(mockSessionFallbackMap.get(store) ?? [])],
   }
 }
 
-export function saveCustomCardToStorage(
-  entry: { templateId: TemplateId; title: string; order: string },
-  storage?: Pick<Storage, "getItem" | "setItem">
-): SavedCustomCardEntry[] {
-  const store = storage ?? (typeof window !== "undefined" ? window.localStorage : undefined)
-  const existing = loadSavedCustomCards(store)
+function setFallbackList(
+  store: object | undefined,
+  cards: readonly SavedCustomCardEntry[],
+  customMock: boolean
+): void {
+  const copy = [...cards]
+  if (!store || !customMock) {
+    defaultSessionFallbackActive = true
+    defaultSessionFallbackCards = copy
+    return
+  }
+  failedStorageInstances.add(store)
+  mockSessionFallbackMap.set(store, copy)
+}
+
+function resolveStorageSafe(
+  storage?: Pick<Storage, "getItem" | "setItem"> | Pick<Storage, "getItem">
+): { store?: Pick<Storage, "getItem" | "setItem"> | Pick<Storage, "getItem">; customMock: boolean } {
+  if (storage) return { store: storage, customMock: true }
+  try {
+    return {
+      store: typeof window !== "undefined" ? window.localStorage : undefined,
+      customMock: false,
+    }
+  } catch {
+    return { store: undefined, customMock: false }
+  }
+}
+
+export function loadSavedCustomCardsWithStatus(storage?: Pick<Storage, "getItem">): {
+  cards: SavedCustomCardEntry[]
+  storageAvailable: boolean
+} {
+  const { store, customMock } = resolveStorageSafe(storage)
+  const fallback = getFallbackList(customMock ? store : undefined)
+  if (!store) {
+    if (customMock || typeof window !== "undefined") {
+      return { cards: fallback.cards, storageAvailable: false }
+    }
+    return { cards: fallback.cards, storageAvailable: true }
+  }
+  if (fallback.active) {
+    return { cards: fallback.cards, storageAvailable: false }
+  }
+  try {
+    const raw = store.getItem(CUSTOM_CARDS_STORAGE_KEY)
+    if (!raw) return { cards: [], storageAvailable: true }
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return { cards: [], storageAvailable: true }
+    const valid: SavedCustomCardEntry[] = []
+    for (const item of parsed) {
+      const clean = sanitizeSavedEntryCandidate(item)
+      if (!clean) continue
+      valid.push(clean)
+      if (valid.length >= MAX_WARD_PACK_CARDS) break
+    }
+    return { cards: valid, storageAvailable: true }
+  } catch (err) {
+    // JSON parse failure leaves storage reachable; SecurityError / blocked getter falls back to session memory.
+    const isSyntax = err instanceof SyntaxError
+    if (isSyntax) {
+      return { cards: [], storageAvailable: true }
+    }
+    setFallbackList(customMock ? store : undefined, fallback.cards, customMock)
+    return { cards: fallback.cards, storageAvailable: false }
+  }
+}
+
+export function loadSavedCustomCards(storage?: Pick<Storage, "getItem">): SavedCustomCardEntry[] {
+  return loadSavedCustomCardsWithStatus(storage).cards
+}
+
+export function saveCustomCardToStorageWithStatus(
+  entry: CustomWardTemplateInput,
+  storage?: Pick<Storage, "getItem" | "setItem">,
+  fallbackExisting?: readonly SavedCustomCardEntry[]
+): { cards: SavedCustomCardEntry[]; persisted: boolean; savedId: string | null } {
+  const { store, customMock } = resolveStorageSafe(storage)
+  const writeStore = store as Pick<Storage, "getItem" | "setItem"> | undefined
+  const read = loadSavedCustomCardsWithStatus(writeStore)
+  const existing = read.storageAvailable
+    ? read.cards
+    : fallbackExisting && fallbackExisting.length > 0 && read.cards.length === 0
+      ? [...fallbackExisting]
+      : read.cards
   const built = buildCustomWardTemplate(entry)
-  if (!built.ok) return existing
+  if (!built.ok) return { cards: existing, persisted: read.storageAvailable, savedId: null }
 
   const cleanTitle = built.template.title
   const cleanOrder = built.template.order
@@ -169,32 +470,273 @@ export function saveCustomCardToStorage(
       )
   )
   const id = `cc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
-  const next: SavedCustomCardEntry[] = [
-    { id, templateId: built.template.templateId, title: cleanTitle, order: cleanOrder },
-    ...deduped,
-  ].slice(0, MAX_SAVED_CUSTOM_CARDS)
+  const savedEntry = buildEntryFromTemplate(id, built.template, entry)
+  const hasPackCards = existing.some(item => item.fromPack === true) || existing.length > MAX_SAVED_CUSTOM_CARDS
+  const cap = hasPackCards ? MAX_WARD_PACK_CARDS : MAX_SAVED_CUSTOM_CARDS
+  const next: SavedCustomCardEntry[] = [savedEntry, ...deduped].slice(0, cap)
 
-  try {
-    store?.setItem(CUSTOM_CARDS_STORAGE_KEY, JSON.stringify(next))
-  } catch {
-    // Ignore storage quota / private-browsing failures; card still launches immediately.
+  if (!writeStore) {
+    setFallbackList(undefined, next, customMock)
+    return { cards: next, persisted: false, savedId: id }
   }
-  return next
+  try {
+    writeStore.setItem(CUSTOM_CARDS_STORAGE_KEY, JSON.stringify(next))
+    return { cards: next, persisted: true, savedId: id }
+  } catch {
+    setFallbackList(writeStore, next, customMock)
+    return { cards: next, persisted: false, savedId: id }
+  }
+}
+
+export function saveCustomCardToStorage(
+  entry: CustomWardTemplateInput,
+  storage?: Pick<Storage, "getItem" | "setItem">
+): SavedCustomCardEntry[] {
+  return saveCustomCardToStorageWithStatus(entry, storage).cards
+}
+
+export function removeCustomCardFromStorageWithStatus(
+  id: string,
+  storage?: Pick<Storage, "getItem" | "setItem">,
+  fallbackExisting?: readonly SavedCustomCardEntry[]
+): { cards: SavedCustomCardEntry[]; persisted: boolean } {
+  const { store, customMock } = resolveStorageSafe(storage)
+  const writeStore = store as Pick<Storage, "getItem" | "setItem"> | undefined
+  const read = loadSavedCustomCardsWithStatus(writeStore)
+  const existing = read.storageAvailable
+    ? read.cards
+    : fallbackExisting && fallbackExisting.length > 0 && read.cards.length === 0
+      ? [...fallbackExisting]
+      : read.cards
+  const next = existing.filter(item => item.id !== id)
+  if (!writeStore) {
+    setFallbackList(undefined, next, customMock)
+    return { cards: next, persisted: false }
+  }
+  try {
+    writeStore.setItem(CUSTOM_CARDS_STORAGE_KEY, JSON.stringify(next))
+    return { cards: next, persisted: true }
+  } catch {
+    setFallbackList(writeStore, next, customMock)
+    return { cards: next, persisted: false }
+  }
 }
 
 export function removeCustomCardFromStorage(
   id: string,
   storage?: Pick<Storage, "getItem" | "setItem">
 ): SavedCustomCardEntry[] {
-  const store = storage ?? (typeof window !== "undefined" ? window.localStorage : undefined)
-  const existing = loadSavedCustomCards(store)
-  const next = existing.filter(item => item.id !== id)
-  try {
-    store?.setItem(CUSTOM_CARDS_STORAGE_KEY, JSON.stringify(next))
-  } catch {
-    // Ignore write failures safely.
+  return removeCustomCardFromStorageWithStatus(id, storage).cards
+}
+
+/**
+ * Reset active selection cleanly to the first built-in card (`morning_tablet`)
+ * when deleting the currently selected custom card or when no matching selection remains.
+ */
+export function resolveSelectionAfterCustomDelete(
+  selectedCardId: string | null,
+  deletedCardId: string,
+  remainingCards: readonly SavedCustomCardEntry[]
+): { selectedCardId: string | null; fallbackTemplate: Template; resetToBuiltIn: boolean } {
+  if (
+    selectedCardId === deletedCardId ||
+    selectedCardId === null ||
+    !remainingCards.some(card => card.id === selectedCardId)
+  ) {
+    return {
+      selectedCardId: null,
+      fallbackTemplate: getProtocolBaseTemplate("morning_tablet"),
+      resetToBuiltIn: selectedCardId === deletedCardId,
+    }
   }
-  return next
+  const active = remainingCards.find(card => card.id === selectedCardId)!
+  return {
+    selectedCardId,
+    fallbackTemplate: resolveSavedCustomTemplate(active),
+    resetToBuiltIn: false,
+  }
+}
+
+/** Pre-parse guard on Ward Pack file metadata (reject >256 KB or non-JSON before reading). */
+export function validateWardPackFileMeta(file: {
+  name?: string
+  type?: string
+  size: number
+}): { ok: true } | { ok: false; error: string } {
+  if (!file || typeof file.size !== "number" || !Number.isFinite(file.size) || file.size <= 0) {
+    return { ok: false, error: "Selected pack file is empty." }
+  }
+  if (file.size > MAX_WARD_PACK_BYTES) {
+    return { ok: false, error: "Ward pack file exceeds 256 KB limit." }
+  }
+  const name = typeof file.name === "string" ? file.name.trim().toLowerCase() : ""
+  const mime = typeof file.type === "string" ? file.type.trim().toLowerCase() : ""
+  const hasJsonExt = name.endsWith(".json")
+  const hasJsonMime = mime === "application/json" || mime === "text/json"
+  if (!hasJsonExt || (mime !== "" && !hasJsonMime)) {
+    return { ok: false, error: "Please select a valid .json ward protocol pack file." }
+  }
+  return { ok: true }
+}
+
+/** Export custom ward cards into the offline hospital Ward Protocol Pack v1 JSON format. */
+export function exportWardProtocolPackJson(
+  entries: readonly SavedCustomCardEntry[],
+  exportedAt = new Date().toISOString()
+): string {
+  const sanitizedCards: SavedCustomCardEntry[] = []
+  for (const item of entries) {
+    const clean = sanitizeSavedEntryCandidate(item)
+    if (clean) {
+      const { fromPack: _omitFromPack, ...publicCard } = clean
+      void _omitFromPack
+      sanitizedCards.push(publicCard)
+    }
+    if (sanitizedCards.length >= MAX_WARD_PACK_CARDS) break
+  }
+  const pack: WardProtocolPackV1 = {
+    schema: WARD_PACK_SCHEMA,
+    exportedAt,
+    cards: sanitizedCards,
+  }
+  return JSON.stringify(pack, null, 2) + "\n"
+}
+
+/** Validate and parse an imported Ward Protocol Pack JSON payload fail-closed. */
+export function parseWardProtocolPackJson(
+  rawJson: string
+): { ok: true; cards: SavedCustomCardEntry[]; skippedCount: number } | { ok: false; error: string } {
+  if (typeof rawJson !== "string" || !rawJson.trim()) {
+    return { ok: false, error: "Selected pack file is empty." }
+  }
+  if (new TextEncoder().encode(rawJson).byteLength > MAX_WARD_PACK_BYTES) {
+    return { ok: false, error: "Ward pack file exceeds 256 KB limit." }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawJson)
+  } catch {
+    return { ok: false, error: "Invalid JSON syntax in ward pack file." }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, error: "Ward pack must be a JSON object." }
+  }
+  const obj = parsed as { schema?: unknown; cards?: unknown }
+  if (obj.schema !== WARD_PACK_SCHEMA) {
+    return {
+      ok: false,
+      error: `Unsupported ward pack schema (expected "${WARD_PACK_SCHEMA}").`,
+    }
+  }
+  if (!Array.isArray(obj.cards)) {
+    return { ok: false, error: "Ward pack must contain a cards array." }
+  }
+  if (obj.cards.length > MAX_WARD_PACK_CARDS) {
+    return {
+      ok: false,
+      error: `Ward pack exceeds the ${MAX_WARD_PACK_CARDS}-card limit (${obj.cards.length} found).`,
+    }
+  }
+
+  const valid: SavedCustomCardEntry[] = []
+  const seenIds = new Set<string>()
+  const seenSignatures = new Set<string>()
+  let skippedCount = 0
+
+  for (let i = 0; i < obj.cards.length; i++) {
+    const clean = sanitizeSavedEntryCandidate(
+      obj.cards[i],
+      () => `pack_${Date.now().toString(36)}_${i}_${Math.random().toString(36).slice(2, 6)}`
+    )
+    if (!clean) {
+      skippedCount += 1
+      continue
+    }
+    const sig = `${clean.templateId}::${clean.title.toLowerCase()}::${clean.order}`
+    if (seenIds.has(clean.id) || seenSignatures.has(sig)) {
+      skippedCount += 1
+      continue
+    }
+    seenIds.add(clean.id)
+    seenSignatures.add(sig)
+    valid.push(clean)
+  }
+
+  if (valid.length === 0) {
+    return { ok: false, error: "No valid custom ward cards found in pack." }
+  }
+
+  return { ok: true, cards: valid, skippedCount }
+}
+
+/** Merge validated imported pack cards cleanly into localStorage or module session memory fallback without clobbering existing cards unless duplicate ID. */
+export function importWardProtocolPackToStorage(
+  rawJson: string,
+  storage?: Pick<Storage, "getItem" | "setItem">,
+  fallbackExisting?: readonly SavedCustomCardEntry[]
+):
+  | {
+      ok: true
+      cards: SavedCustomCardEntry[]
+      importedCount: number
+      skippedCount: number
+      persisted: boolean
+    }
+  | { ok: false; error: string; cards: SavedCustomCardEntry[]; persisted: boolean } {
+  const { store, customMock } = resolveStorageSafe(storage)
+  const writeStore = store as Pick<Storage, "getItem" | "setItem"> | undefined
+  const read = loadSavedCustomCardsWithStatus(writeStore)
+  const existing = read.storageAvailable
+    ? read.cards
+    : fallbackExisting && fallbackExisting.length > 0 && read.cards.length === 0
+      ? [...fallbackExisting]
+      : read.cards
+  const parsed = parseWardProtocolPackJson(rawJson)
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error, cards: existing, persisted: read.storageAvailable }
+  }
+
+  const merged = [...existing]
+  let importedCount = 0
+  let skippedCount = parsed.skippedCount
+
+  for (const incoming of parsed.cards) {
+    const taggedIncoming: SavedCustomCardEntry = { ...incoming, fromPack: true }
+    const sameIdIdx = merged.findIndex(item => item.id === taggedIncoming.id)
+    if (sameIdIdx !== -1) {
+      merged[sameIdIdx] = taggedIncoming
+      importedCount += 1
+      continue
+    }
+    const duplicateContent = merged.some(
+      item =>
+        item.templateId === taggedIncoming.templateId &&
+        item.title.toLowerCase() === taggedIncoming.title.toLowerCase() &&
+        item.order === taggedIncoming.order
+    )
+    if (duplicateContent) {
+      skippedCount += 1
+      continue
+    }
+    if (merged.length < MAX_WARD_PACK_CARDS) {
+      merged.push(taggedIncoming)
+      importedCount += 1
+    } else {
+      skippedCount += 1
+    }
+  }
+
+  if (!writeStore) {
+    setFallbackList(undefined, merged, customMock)
+    return { ok: true, cards: merged, importedCount, skippedCount, persisted: false }
+  }
+  try {
+    writeStore.setItem(CUSTOM_CARDS_STORAGE_KEY, JSON.stringify(merged))
+    return { ok: true, cards: merged, importedCount, skippedCount, persisted: true }
+  } catch {
+    setFallbackList(writeStore, merged, customMock)
+    return { ok: true, cards: merged, importedCount, skippedCount, persisted: false }
+  }
 }
 
 function ProtocolMiniIcon({ templateId }: { templateId: TemplateId }) {
@@ -203,33 +745,67 @@ function ProtocolMiniIcon({ templateId }: { templateId: TemplateId }) {
   return <Pill className="size-4 shrink-0" aria-hidden="true" />
 }
 
+const INPUT_CLASS =
+  "min-h-11 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] placeholder:text-[#07164D]/55 focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+
 export function CustomCardDialog({
   open,
   onOpenChange,
   onSelectTemplate,
   onCardsChanged,
+  existingCards = [],
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSelectTemplate: (template: Template) => void
-  onCardsChanged: (cards: SavedCustomCardEntry[]) => void
+  onCardsChanged: (cards: SavedCustomCardEntry[], meta: { persisted: boolean; savedId: string | null }) => void
+  existingCards?: readonly SavedCustomCardEntry[]
 }) {
-  const defaultTemplate = getProtocolBaseTemplate("morning_tablet")
+  const defaultBase = getProtocolBaseTemplate("morning_tablet")
   const [protocolId, setProtocolId] = useState<TemplateId>("morning_tablet")
   const [title, setTitle] = useState("")
-  const [order, setOrder] = useState(defaultTemplate.order)
+  const [titleHi, setTitleHi] = useState("")
+  const [order, setOrder] = useState(defaultBase.order)
+  const [medicationChange, setMedicationChange] = useState<MedicationChange>(
+    defaultBase.medicationChange ?? "NEW"
+  )
+  const [stoppedHi, setStoppedHi] = useState(defaultBase.stoppedMedicineNote?.hi ?? "")
+  const [stoppedEn, setStoppedEn] = useState(defaultBase.stoppedMedicineNote?.en ?? "")
+  const [redFlagHi, setRedFlagHi] = useState(defaultBase.redFlagWarning?.hi ?? "")
+  const [redFlagEn, setRedFlagEn] = useState(defaultBase.redFlagWarning?.en ?? "")
+  const [followUpEn, setFollowUpEn] = useState(defaultBase.followUpWindow?.en ?? "")
+  const [wardHelpline, setWardHelpline] = useState(defaultBase.wardHelpline ?? "")
+  const [requiresShowMeCheck, setRequiresShowMeCheck] = useState(
+    Boolean(defaultBase.requiresShowMeCheck)
+  )
+
   const [orderDirty, setOrderDirty] = useState(false)
+  const [nabhDirty, setNabhDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const titleInputRef = useRef<HTMLInputElement | null>(null)
   const orderInputRef = useRef<HTMLTextAreaElement | null>(null)
+
+  const syncNabhDefaultsFromBase = (base: Template) => {
+    setMedicationChange(base.medicationChange ?? "NEW")
+    setStoppedHi(base.stoppedMedicineNote?.hi ?? "")
+    setStoppedEn(base.stoppedMedicineNote?.en ?? "")
+    setRedFlagHi(base.redFlagWarning?.hi ?? "")
+    setRedFlagEn(base.redFlagWarning?.en ?? "")
+    setFollowUpEn(base.followUpWindow?.en ?? "")
+    setWardHelpline(base.wardHelpline ?? "")
+    setRequiresShowMeCheck(Boolean(base.requiresShowMeCheck))
+  }
 
   useEffect(() => {
     if (!open) return
     const base = getProtocolBaseTemplate("morning_tablet")
     setProtocolId("morning_tablet")
     setTitle("")
+    setTitleHi("")
     setOrder(base.order)
+    syncNabhDefaultsFromBase(base)
     setOrderDirty(false)
+    setNabhDirty(false)
     setError(null)
   }, [open])
 
@@ -244,11 +820,33 @@ export function CustomCardDialog({
       setOrder(nextBase.order)
       setOrderDirty(false)
     }
+    if (!nabhDirty) {
+      syncNabhDefaultsFromBase(nextBase)
+    }
   }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const built = buildCustomWardTemplate({ templateId: protocolId, title, order })
+    const trimmedFollowUpEn = followUpEn.trim()
+    const preservedFollowUpHi =
+      trimmedFollowUpEn && trimmedFollowUpEn === activeBase.followUpWindow?.en
+        ? activeBase.followUpWindow.hi
+        : ""
+    const customInput: CustomWardTemplateInput = {
+      templateId: protocolId,
+      title,
+      order,
+      titleHi,
+      medicationChange,
+      ...(medicationChange === "STOP_OLD_MED"
+        ? { stoppedMedicineNote: { hi: stoppedHi, en: stoppedEn } }
+        : {}),
+      redFlagWarning: { hi: redFlagHi, en: redFlagEn },
+      followUpWindow: { hi: preservedFollowUpHi, en: followUpEn },
+      wardHelpline,
+      requiresShowMeCheck,
+    }
+    const built = buildCustomWardTemplate(customInput)
     if (!built.ok) {
       setError(built.error)
       if (built.field === "title") {
@@ -258,12 +856,8 @@ export function CustomCardDialog({
       }
       return
     }
-    const updated = saveCustomCardToStorage({
-      templateId: built.template.templateId,
-      title: built.template.title,
-      order: built.template.order,
-    })
-    onCardsChanged(updated)
+    const result = saveCustomCardToStorageWithStatus(customInput, undefined, existingCards)
+    onCardsChanged(result.cards, { persisted: result.persisted, savedId: result.savedId })
     onOpenChange(false)
     onSelectTemplate(built.template)
   }
@@ -272,20 +866,20 @@ export function CustomCardDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="max-h-[90dvh] overflow-y-auto border-[#D8E2EF] bg-[#FFFFFF] text-[#07164D] sm:max-w-xl"
+        className="max-h-[90dvh] overflow-y-auto border-[#D8E2EF] bg-[#FFFFFF] text-[#07164D] sm:max-w-2xl"
       >
         <DialogHeader>
           <DialogTitle className="text-xl font-bold text-[#07164D]">
             Create custom ward card
           </DialogTitle>
           <DialogDescription className="text-sm text-[#07164D]/85">
-            Non-PHI sample card only. Type or dictate with Wispr Flow — checked by the local deterministic safety protocol.
+            Dictate directly into any field with Wispr Flow or type manually (non-PHI demo details only).
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           {/* 1. Clinical Safety Protocol */}
-          <fieldset className="space-y-2.5">
+          <fieldset className="space-y-2">
             <legend
               id="custom-protocol-legend"
               className="text-sm font-bold text-[#07164D]"
@@ -307,7 +901,7 @@ export function CustomCardDialog({
                     aria-checked={selected}
                     onClick={() => handleSelectProtocol(option.templateId)}
                     className={cn(
-                      "flex min-h-12 min-w-12 items-start gap-2 rounded-[var(--control-radius)] border px-3 py-2.5 text-left text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-[3px] focus-visible:outline-[#07164D] focus-visible:outline-offset-2",
+                      "flex min-h-12 min-w-12 items-start gap-2 rounded-[var(--control-radius)] border px-3 py-2 text-left text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-[3px] focus-visible:outline-[#07164D] focus-visible:outline-offset-2",
                       selected
                         ? "border-[#0E3AD9] bg-[#0E3AD9] text-[#FFFFFF]"
                         : "border-[#D8E2EF] bg-[#FFFFFF] text-[#07164D] hover:bg-[#EEF4FF]"
@@ -326,48 +920,73 @@ export function CustomCardDialog({
               })}
             </div>
 
-            <div className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] p-3 text-xs text-[#07164D]">
+            <div className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-3 py-2 text-xs text-[#07164D]">
               <p className="font-[family-name:var(--font-evidence)] font-semibold uppercase tracking-[0.04em] text-[#0E3AD9]">
-                Stage A checks · {activeOption.checksSummary}
+                Stage A · {activeOption.checksSummary}
               </p>
-              <p lang="hi-IN" className="mt-1.5 text-[#07164D]">
-                <span className="font-semibold">Stage B scenario:</span> {activeBase.scenario.prompt}
+              <p lang="hi-IN" className="mt-1 text-[#07164D]">
+                <span className="font-semibold">Stage B:</span> {activeBase.scenario.prompt}
               </p>
             </div>
           </fieldset>
 
-          {/* 2. Ward Card Title */}
-          <div className="space-y-1.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <label htmlFor="custom-card-title" className="text-sm font-bold text-[#07164D]">
-                2. Ward Card Title
-              </label>
-              <span className="font-[family-name:var(--font-evidence)] text-xs text-[#07164D]/75 tabular-nums">
-                {title.length}/{CUSTOM_TITLE_MAX}
-              </span>
+          {/* 2. Ward Card Titles (EN + optional HI) */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <label htmlFor="custom-card-title" className="text-xs font-bold text-[#07164D]">
+                  2. Ward Card Title (EN)
+                </label>
+                <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
+                  {title.length}/{CUSTOM_TITLE_MAX}
+                </span>
+              </div>
+              <input
+                ref={titleInputRef}
+                id="custom-card-title"
+                type="text"
+                aria-label="Ward card title (English)"
+                maxLength={CUSTOM_TITLE_MAX}
+                value={title}
+                onChange={e => {
+                  setTitle(e.target.value)
+                  if (error) setError(null)
+                }}
+                placeholder="e.g., Pantoprazole 40mg (Empty Stomach)"
+                className={INPUT_CLASS}
+              />
             </div>
-            <input
-              ref={titleInputRef}
-              id="custom-card-title"
-              type="text"
-              maxLength={CUSTOM_TITLE_MAX}
-              value={title}
-              onChange={e => {
-                setTitle(e.target.value)
-                if (error) setError(null)
-              }}
-              placeholder="e.g., Post-op Thyroid Tablet (Ward 4)"
-              className="min-h-12 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3.5 py-2.5 text-base text-[#07164D] placeholder:text-[#07164D]/55 focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
-            />
+
+            <div className="space-y-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <label htmlFor="custom-card-title-hi" className="text-xs font-bold text-[#07164D]">
+                  Hindi Title (Optional)
+                </label>
+                <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
+                  {titleHi.length}/{CUSTOM_TITLE_HI_MAX}
+                </span>
+              </div>
+              <input
+                id="custom-card-title-hi"
+                type="text"
+                lang="hi-IN"
+                aria-label="Ward card title (Hindi, optional)"
+                maxLength={CUSTOM_TITLE_HI_MAX}
+                value={titleHi}
+                onChange={e => setTitleHi(e.target.value)}
+                placeholder="उदा., सुबह खाली पेट की गोली"
+                className={INPUT_CLASS}
+              />
+            </div>
           </div>
 
-          {/* 3. Discharge Instruction in Hindi / Hinglish */}
-          <div className="space-y-1.5">
+          {/* 3. Discharge Instruction */}
+          <div className="space-y-1">
             <div className="flex items-baseline justify-between gap-2">
-              <label htmlFor="custom-card-order" className="text-sm font-bold text-[#07164D]">
+              <label htmlFor="custom-card-order" className="text-xs font-bold text-[#07164D]">
                 3. Discharge Instruction in Hindi / Hinglish
               </label>
-              <span className="font-[family-name:var(--font-evidence)] text-xs text-[#07164D]/75 tabular-nums">
+              <span className="font-[family-name:var(--font-evidence)] text-[11px] text-[#07164D]/75 tabular-nums">
                 {order.length}/{CUSTOM_ORDER_MAX}
               </span>
             </div>
@@ -375,7 +994,8 @@ export function CustomCardDialog({
               ref={orderInputRef}
               id="custom-card-order"
               lang="hi-IN"
-              rows={3}
+              aria-label="Discharge instruction in Hindi or Hinglish"
+              rows={2}
               maxLength={CUSTOM_ORDER_MAX}
               value={order}
               onChange={e => {
@@ -383,9 +1003,173 @@ export function CustomCardDialog({
                 setOrderDirty(true)
                 if (error) setError(null)
               }}
-              className="min-h-24 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3.5 py-2.5 text-base text-[#07164D] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
+              className="min-h-20 w-full rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-sm text-[#07164D] focus-visible:outline-[3px] focus-visible:outline-[#0E3AD9] focus-visible:outline-offset-2"
             />
           </div>
+
+          {/* 4. NABH ACC-12 & AHRQ Show-Me Safety Metadata */}
+          <fieldset className="space-y-3 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD] p-3.5">
+            <legend className="px-1 font-[family-name:var(--font-evidence)] text-xs font-bold uppercase tracking-[0.04em] text-[#0E3AD9]">
+              4. NABH ACC-12 &amp; AHRQ Safety Metadata
+            </legend>
+
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label htmlFor="custom-med-change" className="text-xs font-bold text-[#07164D]">
+                  Medication Change
+                </label>
+                <select
+                  id="custom-med-change"
+                  aria-label="Medication change status"
+                  value={medicationChange}
+                  onChange={e => {
+                    setMedicationChange(e.target.value as MedicationChange)
+                    setNabhDirty(true)
+                  }}
+                  className={INPUT_CLASS}
+                >
+                  <option value="NEW">NEW — New discharge medicine</option>
+                  <option value="DOSE_CHANGED">DOSE_CHANGED — Dose updated</option>
+                  <option value="STOP_OLD_MED">STOP_OLD_MED — Stop prior strip/dose</option>
+                </select>
+              </div>
+
+              <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[var(--control-radius)] border border-[#D8E2EF] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#07164D]">
+                <input
+                  type="checkbox"
+                  aria-label="Show-Me check (AHRQ)"
+                  checked={requiresShowMeCheck}
+                  onChange={e => {
+                    setRequiresShowMeCheck(e.target.checked)
+                    setNabhDirty(true)
+                  }}
+                  className="size-4 shrink-0 accent-[#0E3AD9]"
+                />
+                <span>Show-Me check (AHRQ)</span>
+              </label>
+            </div>
+
+            {medicationChange === "STOP_OLD_MED" && (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor="custom-stopped-hi" className="text-xs font-semibold text-[#07164D]">
+                    Stopped Med Note (HI)
+                  </label>
+                  <input
+                    id="custom-stopped-hi"
+                    type="text"
+                    lang="hi-IN"
+                    aria-label="Stopped medicine note (Hindi)"
+                    maxLength={CUSTOM_STOPPED_NOTE_MAX}
+                    value={stoppedHi}
+                    onChange={e => {
+                      setStoppedHi(e.target.value)
+                      setNabhDirty(true)
+                    }}
+                    placeholder="उदा., पुरानी पूरी गोली बंद करें"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="custom-stopped-en" className="text-xs font-semibold text-[#07164D]">
+                    Stopped Med Note (EN)
+                  </label>
+                  <input
+                    id="custom-stopped-en"
+                    type="text"
+                    aria-label="Stopped medicine note (English)"
+                    maxLength={CUSTOM_STOPPED_NOTE_MAX}
+                    value={stoppedEn}
+                    onChange={e => {
+                      setStoppedEn(e.target.value)
+                      setNabhDirty(true)
+                    }}
+                    placeholder="e.g., Stop old 20mg strip"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label htmlFor="custom-redflag-hi" className="text-xs font-semibold text-[#07164D]">
+                  Red-Flag Warning (HI)
+                </label>
+                <input
+                  id="custom-redflag-hi"
+                  type="text"
+                  lang="hi-IN"
+                  aria-label="Red-flag warning (Hindi)"
+                  maxLength={CUSTOM_RED_FLAG_MAX}
+                  value={redFlagHi}
+                  onChange={e => {
+                    setRedFlagHi(e.target.value)
+                    setNabhDirty(true)
+                  }}
+                  placeholder="खतरे के लक्षण दिखें तो तुरंत आएं"
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="custom-redflag-en" className="text-xs font-semibold text-[#07164D]">
+                  Red-Flag Warning (EN)
+                </label>
+                <input
+                  id="custom-redflag-en"
+                  type="text"
+                  aria-label="Red-flag warning (English)"
+                  maxLength={CUSTOM_RED_FLAG_MAX}
+                  value={redFlagEn}
+                  onChange={e => {
+                    setRedFlagEn(e.target.value)
+                    setNabhDirty(true)
+                  }}
+                  placeholder="Return urgently for severe pain or rash"
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label htmlFor="custom-followup-en" className="text-xs font-semibold text-[#07164D]">
+                  Follow-Up Window (EN)
+                </label>
+                <input
+                  id="custom-followup-en"
+                  type="text"
+                  aria-label="Follow-up window (English)"
+                  maxLength={CUSTOM_FOLLOW_UP_MAX}
+                  value={followUpEn}
+                  onChange={e => {
+                    setFollowUpEn(e.target.value)
+                    setNabhDirty(true)
+                  }}
+                  placeholder="e.g., OPD review in 7 days"
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="custom-helpline" className="text-xs font-semibold text-[#07164D]">
+                  24/7 Ward Helpline
+                </label>
+                <input
+                  id="custom-helpline"
+                  type="text"
+                  aria-label="24/7 Ward Helpline"
+                  maxLength={CUSTOM_HELPLINE_MAX}
+                  value={wardHelpline}
+                  onChange={e => {
+                    setWardHelpline(e.target.value)
+                    setNabhDirty(true)
+                  }}
+                  placeholder="e.g., 1800-000-0108 (Ward Demo)"
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
+          </fieldset>
 
           {error && (
             <p

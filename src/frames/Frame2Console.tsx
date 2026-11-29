@@ -1,15 +1,21 @@
 import { useRef, useState } from "react"
-import { Archive, ArrowLeft, ArrowRight, Droplets, FileCheck2, Mic, Pill, Plus, ShieldCheck, Trash2 } from "lucide-react"
+import { Archive, ArrowLeft, ArrowRight, Download, Droplets, FileCheck2, Mic, Pill, Plus, ShieldCheck, Trash2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { Preset, Template, TemplateId } from "../domain/contracts"
 import { SEED } from "../domain/parser"
 import { cn } from "@/lib/utils"
+import { triggerBlobDownload } from "../storage"
 import { ClinicalStepper } from "./ClinicalStepper"
 import {
   CustomCardDialog,
-  loadSavedCustomCards,
-  removeCustomCardFromStorage,
+  exportWardProtocolPackJson,
+  importWardProtocolPackToStorage,
+  loadSavedCustomCardsWithStatus,
+  removeCustomCardFromStorageWithStatus,
   resolveSavedCustomTemplate,
+  resolveSelectionAfterCustomDelete,
+  STORAGE_UNAVAILABLE_NOTICE,
+  validateWardPackFileMeta,
   type SavedCustomCardEntry,
 } from "./CustomCardDialog"
 import { SavedReceiptsDialog } from "./Dialogs"
@@ -87,9 +93,16 @@ export function Frame2Console({
   const receiptsTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [customDialogOpen, setCustomDialogOpen] = useState(false)
   const customCardTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const [savedCustomCards, setSavedCustomCards] = useState<SavedCustomCardEntry[]>(() =>
-    loadSavedCustomCards()
+  const [initialCustomState] = useState(() => loadSavedCustomCardsWithStatus())
+  const [savedCustomCards, setSavedCustomCards] = useState<SavedCustomCardEntry[]>(
+    initialCustomState.cards
   )
+  const [selectedCustomCardId, setSelectedCustomCardId] = useState<string | null>(null)
+  const [storageNotice, setStorageNotice] = useState<string | null>(
+    initialCustomState.storageAvailable ? null : STORAGE_UNAVAILABLE_NOTICE
+  )
+  const [packFeedback, setPackFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null)
+  const packFileInputRef = useRef<HTMLInputElement | null>(null)
   useReportShellFrame("F2")
 
   const handleReceiptsChange = (open: boolean) => {
@@ -107,7 +120,60 @@ export function Frame2Console({
   }
 
   const handleRemoveCustomCard = (id: string) => {
-    setSavedCustomCards(removeCustomCardFromStorage(id))
+    const res = removeCustomCardFromStorageWithStatus(id, undefined, savedCustomCards)
+    setSavedCustomCards(res.cards)
+    const sel = resolveSelectionAfterCustomDelete(selectedCustomCardId, id, res.cards)
+    setSelectedCustomCardId(sel.selectedCardId)
+    setStorageNotice(res.persisted ? null : STORAGE_UNAVAILABLE_NOTICE)
+    setPackFeedback(null)
+  }
+
+  const handleExportPack = () => {
+    if (savedCustomCards.length === 0) return
+    const json = exportWardProtocolPackJson(savedCustomCards)
+    const dateTag = new Date().toISOString().slice(0, 10)
+    triggerBlobDownload(
+      new Blob([json], { type: "application/json;charset=utf-8" }),
+      `samajh-ward-pack-${dateTag}.json`
+    )
+    setPackFeedback({
+      kind: "ok",
+      text: `Exported ${savedCustomCards.length} custom ward card${savedCustomCards.length === 1 ? "" : "s"}.`,
+    })
+  }
+
+  const handleImportPackFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = e.currentTarget
+    const file = inputEl.files?.[0]
+    try {
+      if (!file) return
+      const metaCheck = validateWardPackFileMeta(file)
+      if (!metaCheck.ok) {
+        setPackFeedback({ kind: "error", text: metaCheck.error })
+        return
+      }
+      const raw = await file.text()
+      const res = importWardProtocolPackToStorage(raw, undefined, savedCustomCards)
+      setSavedCustomCards(res.cards)
+      if (!res.persisted) {
+        setStorageNotice(STORAGE_UNAVAILABLE_NOTICE)
+      }
+      if (!res.ok) {
+        setPackFeedback({ kind: "error", text: res.error })
+      } else {
+        setPackFeedback({
+          kind: "ok",
+          text:
+            res.skippedCount > 0
+              ? `Imported ${res.importedCount} card(s); skipped ${res.skippedCount} duplicate/invalid.`
+              : `Imported ${res.importedCount} custom ward card${res.importedCount === 1 ? "" : "s"}.`,
+        })
+      }
+    } catch {
+      setPackFeedback({ kind: "error", text: "Could not read selected JSON file." })
+    } finally {
+      inputEl.value = ""
+    }
   }
 
   return (
@@ -272,7 +338,10 @@ export function Frame2Console({
                       <Button
                         type="button"
                         variant="ghost"
-                        onClick={() => onSelectTemplate(customTemplate)}
+                        onClick={() => {
+                          setSelectedCustomCardId(card.id)
+                          onSelectTemplate(customTemplate)
+                        }}
                         className="h-auto min-h-12 w-full justify-start p-0 text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-[#07164D] hover:bg-transparent hover:text-[#0E3AD9]"
                       >
                         <span className="inline-flex items-center gap-2">
@@ -328,20 +397,69 @@ export function Frame2Console({
               )
             })}
 
-            <div className="surface-context flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-              <p className="text-sm font-semibold text-[#07164D]">
-                Need a different ward instruction?
-              </p>
-              <NurseMotionButton
-                buttonRef={customCardTriggerRef}
-                type="button"
-                variant="outline"
-                onClick={() => setCustomDialogOpen(true)}
-                icon={<Plus className="size-4" />}
-                className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-              >
-                Create custom ward card
-              </NurseMotionButton>
+            <div className="surface-context space-y-2.5 px-4 py-3 sm:px-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-[#07164D]">
+                  Need a different ward instruction?
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={savedCustomCards.length === 0}
+                    onClick={handleExportPack}
+                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                  >
+                    <Download className="size-3.5" aria-hidden="true" />
+                    <span>Export Pack (.json)</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => packFileInputRef.current?.click()}
+                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                  >
+                    <Upload className="size-3.5" aria-hidden="true" />
+                    <span>Import Pack (.json)</span>
+                  </Button>
+                  <input
+                    ref={packFileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    aria-label="Import Ward Protocol Pack (.json)"
+                    onChange={e => void handleImportPackFile(e)}
+                    className="sr-only"
+                  />
+                  <NurseMotionButton
+                    buttonRef={customCardTriggerRef}
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCustomDialogOpen(true)}
+                    icon={<Plus className="size-4" />}
+                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                  >
+                    Create custom ward card
+                  </NurseMotionButton>
+                </div>
+              </div>
+              {storageNotice && (
+                <p role="status" className="text-xs font-semibold text-[#07164D]/85">
+                  {storageNotice}
+                </p>
+              )}
+              {packFeedback && (
+                <p
+                  role={packFeedback.kind === "error" ? "alert" : "status"}
+                  className={cn(
+                    "text-xs font-semibold",
+                    packFeedback.kind === "error"
+                      ? "border-l-4 border-[#DC2626] bg-[#FFFFFF] px-3 py-1.5 text-[#07164D]"
+                      : "text-[#0E3AD9]"
+                  )}
+                >
+                  {packFeedback.text}
+                </p>
+              )}
             </div>
           </section>
         ) : (
@@ -404,7 +522,12 @@ export function Frame2Console({
         open={customDialogOpen}
         onOpenChange={handleCustomDialogChange}
         onSelectTemplate={onSelectTemplate}
-        onCardsChanged={setSavedCustomCards}
+        existingCards={savedCustomCards}
+        onCardsChanged={(cards, meta) => {
+          setSavedCustomCards(cards)
+          setSelectedCustomCardId(meta.savedId)
+          setStorageNotice(meta.persisted ? null : STORAGE_UNAVAILABLE_NOTICE)
+        }}
       />
     </main>
   )

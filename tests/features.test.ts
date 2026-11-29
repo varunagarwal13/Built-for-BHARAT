@@ -4,8 +4,10 @@ import { parseMedicalTeachBack, SEED } from "../src/domain/parser"
 import type { SessionRecord } from "../src/domain/contracts"
 import {
   canExportFamilyCard,
+  computeFamilyCardLayout,
   FAMILY_CARD_HEIGHT,
   FAMILY_CARD_WIDTH,
+  formatBilingualNoteDisplay,
   getFamilyCardFilename,
   getFamilyCardStyleMeta,
   wrapCanvasText,
@@ -14,11 +16,24 @@ import { inspectNegationScope } from "../src/lib/scopeInspector"
 import {
   buildCustomWardTemplate,
   CUSTOM_CARDS_STORAGE_KEY,
+  exportWardProtocolPackJson,
+  importWardProtocolPackToStorage,
   loadSavedCustomCards,
+  loadSavedCustomCardsWithStatus,
   MAX_SAVED_CUSTOM_CARDS,
+  MAX_WARD_PACK_BYTES,
+  MAX_WARD_PACK_CARDS,
+  parseWardProtocolPackJson,
   removeCustomCardFromStorage,
+  removeCustomCardFromStorageWithStatus,
+  resetCustomCardSessionMemory,
   resolveSavedCustomTemplate,
+  resolveSelectionAfterCustomDelete,
   saveCustomCardToStorage,
+  saveCustomCardToStorageWithStatus,
+  STORAGE_UNAVAILABLE_NOTICE,
+  validateWardPackFileMeta,
+  WARD_PACK_SCHEMA,
 } from "../src/frames/CustomCardDialog"
 import { prepareReceiptCommit, verifyStoredReceipt } from "../src/storage/receipts"
 
@@ -313,6 +328,232 @@ describe("custom ward card creator helpers and receipt compatibility", () => {
       )
     }
   })
+
+  it("persists all custom NABH ACC-12 & AHRQ Show-Me fields cleanly across save, reload, and SHA-256 sealing", async () => {
+    const map = new Map<string, string>()
+    const mockStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v)
+      },
+    }
+
+    const customInput = {
+      templateId: "morning_tablet" as const,
+      title: "  Pantoprazole 40mg\t(Ward 3) ",
+      titleHi: " पैंटोप्राज़ोल ४०mg\u0007 ",
+      order: "Aadhi goli subah khali pet.\nDouble dose nahi leni.",
+      medicationChange: "STOP_OLD_MED" as const,
+      stoppedMedicineNote: { hi: "पुरानी 20mg गोली बंद करें", en: "Stop old 20mg strip" },
+      redFlagWarning: { hi: "काला मल या पेट दर्द हो तो आएं", en: "Return for black stools" },
+      followUpWindow: { hi: "5 दिन में जांच", en: "OPD review in 5 days" },
+      wardHelpline: " 1800-111-4040 ",
+      requiresShowMeCheck: true,
+    }
+
+    const saved = saveCustomCardToStorage(customInput, mockStorage)
+    expect(saved).toHaveLength(1)
+
+    // Simulate full browser reload by serializing/deserializing storage JSON
+    const reloaded = loadSavedCustomCards({
+      getItem: (k: string) => JSON.parse(JSON.stringify(mockStorage.getItem(k))) as string | null,
+    })
+    expect(reloaded).toHaveLength(1)
+    expect(reloaded[0].title).toBe("Pantoprazole 40mg (Ward 3)")
+    expect(reloaded[0].titleHi).toBe("पैंटोप्राज़ोल ४०mg")
+    expect(reloaded[0].medicationChange).toBe("STOP_OLD_MED")
+    expect(reloaded[0].stoppedMedicineNote).toEqual({
+      hi: "पुरानी 20mg गोली बंद करें",
+      en: "Stop old 20mg strip",
+    })
+    expect(reloaded[0].redFlagWarning).toEqual({
+      hi: "काला मल या पेट दर्द हो तो आएं",
+      en: "Return for black stools",
+    })
+    expect(reloaded[0].followUpWindow).toEqual({
+      hi: "5 दिन में जांच",
+      en: "OPD review in 5 days",
+    })
+    expect(reloaded[0].wardHelpline).toBe("1800-111-4040")
+    expect(reloaded[0].requiresShowMeCheck).toBe(true)
+
+    const resolved = resolveSavedCustomTemplate(reloaded[0])
+    expect(resolved.titleHi).toBe("पैंटोप्राज़ोल ४०mg")
+    expect(resolved.stoppedMedicineNote).toEqual(reloaded[0].stoppedMedicineNote)
+    expect(resolved.redFlagWarning).toEqual(reloaded[0].redFlagWarning)
+    expect(resolved.followUpWindow).toEqual(reloaded[0].followUpWindow)
+    expect(resolved.wardHelpline).toBe("1800-111-4040")
+    expect(resolved.requiresShowMeCheck).toBe(true)
+
+    // Deleting the custom card after sealing leaves the sealed SessionRecord & cardSnapshot valid
+    const turnAInput = {
+      templateId: "morning_tablet",
+      stage: "A",
+      raw: "Aadhi goli subah khali pet. Double dose nahi loongi.",
+      quality: "USABLE",
+    } as const
+    const turnBInput = {
+      templateId: "morning_tablet",
+      stage: "B",
+      raw: "Abhi nahi loongi. Nurse se poochhungi.",
+      quality: "USABLE",
+    } as const
+    const baseRecord = makeDummyRecord("LIVE_REHEARSAL")
+    const prepared = await prepareReceiptCommit(
+      {
+        ...baseRecord.payload,
+        template: resolved,
+        showMeStatus: "CORRECTED_AT_BEDSIDE",
+        cardSnapshot: {
+          titleEn: resolved.title,
+          titleHi: resolved.titleHi,
+          medicationChange: resolved.medicationChange,
+        },
+        turns: [
+          {
+            seq: 1,
+            revision: 1,
+            at: "2026-11-29T06:00:00.000Z",
+            source: "LIVE",
+            speaker: "Elder Self",
+            prompt: resolved.teachPrompt,
+            input: turnAInput,
+            result: parseMedicalTeachBack(turnAInput),
+          },
+          {
+            seq: 2,
+            revision: 1,
+            at: "2026-11-29T06:00:10.000Z",
+            source: "LIVE",
+            speaker: "Elder Self",
+            prompt: resolved.scenario.prompt,
+            input: turnBInput,
+            result: parseMedicalTeachBack(turnBInput),
+          },
+        ],
+        acceptedA: 1,
+        acceptedB: 2,
+      },
+      null
+    )
+    removeCustomCardFromStorage(reloaded[0].id, mockStorage)
+    expect(loadSavedCustomCards(mockStorage)).toHaveLength(0)
+
+    const verifiedAfterDelete = await verifyStoredReceipt(prepared.record, null)
+    expect(verifiedAfterDelete.status).toBe("VERIFIED")
+    if (verifiedAfterDelete.status === "VERIFIED") {
+      expect(verifiedAfterDelete.record.payload.cardSnapshot?.titleEn).toBe("Pantoprazole 40mg (Ward 3)")
+      expect(verifiedAfterDelete.record.payload.template.redFlagWarning?.en).toBe("Return for black stools")
+    }
+  })
+
+  it("recovers safely from corrupted JSON, non-array payloads, malformed items, and storage QuotaExceededError", () => {
+    const map = new Map<string, string>()
+    const quotaStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: () => {
+        throw new Error("QuotaExceededError")
+      },
+    }
+
+    map.set(CUSTOM_CARDS_STORAGE_KEY, JSON.stringify({ not: "an-array" }))
+    expect(loadSavedCustomCards(quotaStorage)).toEqual([])
+
+    map.set(
+      CUSTOM_CARDS_STORAGE_KEY,
+      JSON.stringify([
+        null,
+        { id: "bad1", templateId: "unknown_id", title: "Valid?", order: "Enough characters here." },
+        { id: "good1", templateId: "eye_drop", title: "Cataract Drops", order: "Ek boond subah shaam." },
+      ])
+    )
+    expect(loadSavedCustomCards(quotaStorage).map(c => c.id)).toEqual(["good1"])
+
+    const resOnQuota = saveCustomCardToStorage(
+      { templateId: "morning_tablet", title: "Ward Card 2", order: "Aadhi goli subah khali pet." },
+      quotaStorage
+    )
+    expect(resOnQuota.some(c => c.title === "Ward Card 2")).toBe(true)
+  })
+
+  it("exports and imports Ward Protocol Pack v1 with validation, sanitization, dedup, and 25-card cap", () => {
+    const map = new Map<string, string>()
+    const mockStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v)
+      },
+    }
+
+    const seedEntries = saveCustomCardToStorage(
+      {
+        templateId: "eye_drop",
+        title: "Glaucoma Eye Drops",
+        order: "Ek boond subah shaam, paani se aankh mat dhona.",
+        requiresShowMeCheck: true,
+        redFlagWarning: { hi: "दर्द बढ़े", en: "Return for severe eye pain" },
+      },
+      mockStorage
+    )
+
+    const exported = exportWardProtocolPackJson(seedEntries, "2026-11-29T08:00:00.000Z")
+    const parsedOk = parseWardProtocolPackJson(exported)
+    expect(parsedOk.ok).toBe(true)
+    if (parsedOk.ok) {
+      expect(parsedOk.cards).toHaveLength(1)
+      expect(parsedOk.cards[0].redFlagWarning?.en).toBe("Return for severe eye pain")
+      expect(parsedOk.cards[0].requiresShowMeCheck).toBe(true)
+    }
+
+    expect(parseWardProtocolPackJson("{broken").ok).toBe(false)
+    expect(parseWardProtocolPackJson(JSON.stringify({ schema: "wrong", cards: [] })).ok).toBe(false)
+
+    // >25 cards cap enforcement
+    const overCapCards = Array.from({ length: MAX_WARD_PACK_CARDS + 1 }, (_, i) => ({
+      id: `cap_${i}`,
+      templateId: "morning_tablet",
+      title: `Over Cap Card ${i}`,
+      order: `Order instruction line ${i} long enough.`,
+    }))
+    const overCapRes = parseWardProtocolPackJson(
+      JSON.stringify({ schema: WARD_PACK_SCHEMA, exportedAt: "2026-11-29T08:00:00.000Z", cards: overCapCards })
+    )
+    expect(overCapRes.ok).toBe(false)
+
+    // Sanitization, skipping invalid items, and preserving existing non-duplicate entries
+    const mixedPack = JSON.stringify({
+      schema: WARD_PACK_SCHEMA,
+      exportedAt: "2026-11-29T08:00:00.000Z",
+      cards: [
+        {
+          id: "valid_1",
+          templateId: "maternity_label",
+          title: "Iron Tablet\n\t" + "X".repeat(80),
+          order: "Ek goli raat ko khane ke baad. Label check karein.",
+          wardHelpline: "9999\u0007" + "1".repeat(50),
+        },
+        {
+          id: "invalid_short",
+          templateId: "morning_tablet",
+          title: "Ab",
+          order: "Too short",
+        },
+        seedEntries[0], // duplicate content/ID -> skipped or updated cleanly without losing list
+      ],
+    })
+
+    const imported = importWardProtocolPackToStorage(mixedPack, mockStorage)
+    expect(imported.ok).toBe(true)
+    if (imported.ok) {
+      expect(imported.cards.some(c => c.id === seedEntries[0].id)).toBe(true)
+      const sanitized = imported.cards.find(c => c.id === "valid_1")
+      expect(sanitized).toBeDefined()
+      expect(sanitized!.title.length).toBeLessThanOrEqual(60)
+      expect(sanitized!.title).not.toContain("\n")
+      expect(sanitized!.wardHelpline!.length).toBeLessThanOrEqual(40)
+      expect(imported.skippedCount).toBe(1)
+    }
+  })
 })
 
 describe("fail-closed Indic NLU adversarial matrix (orthography, closed inflections, day-scoped frequency)", () => {
@@ -415,5 +656,245 @@ describe("fail-closed Indic NLU adversarial matrix (orthography, closed inflecti
     expect(n6.coreScore).toBe(0)
     expect(n6.reason).toBe("POLITENESS_ONLY")
     assertValidSpans(n6Raw, n6.evidence)
+  })
+})
+
+describe("mandatory fallback guardrails (storage blocked, pack file guard, delete reset, legacy/partial bilingual)", () => {
+  it("1. Storage-unavailable fallback (SecurityError / QuotaExceededError) keeps in-memory session cards safely", () => {
+    const blockedStorage = {
+      getItem: () => {
+        throw new DOMException("Storage access denied", "SecurityError")
+      },
+      setItem: () => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError")
+      },
+    }
+
+    const readRes = loadSavedCustomCardsWithStatus(blockedStorage)
+    expect(readRes).toEqual({ cards: [], storageAvailable: false })
+    expect(STORAGE_UNAVAILABLE_NOTICE).toBe("Browser storage unavailable — kept for this session only.")
+
+    const save1 = saveCustomCardToStorageWithStatus(
+      { templateId: "morning_tablet", title: "Session Med 1", order: "Aadhi goli subah khali pet." },
+      blockedStorage,
+      []
+    )
+    expect(save1.persisted).toBe(false)
+    expect(save1.cards).toHaveLength(1)
+
+    const save2 = saveCustomCardToStorageWithStatus(
+      { templateId: "eye_drop", title: "Session Eye 2", order: "Ek boond subah shaam, paani se aankh mat dhona." },
+      blockedStorage,
+      save1.cards
+    )
+    expect(save2.persisted).toBe(false)
+    expect(save2.cards).toHaveLength(2)
+
+    const packJson = exportWardProtocolPackJson([
+      { id: "pack_a", templateId: "maternity_label", title: "Pack Maternal Card", order: "Ek goli raat ko khane ke baad." },
+    ])
+    const imported = importWardProtocolPackToStorage(packJson, blockedStorage, save2.cards)
+    expect(imported.ok).toBe(true)
+    expect(imported.persisted).toBe(false)
+    expect(imported.cards).toHaveLength(3)
+
+    const removed = removeCustomCardFromStorageWithStatus(save1.cards[0].id, blockedStorage, imported.cards)
+    expect(removed.persisted).toBe(false)
+    expect(removed.cards).toHaveLength(2)
+  })
+
+  it("2. Pack import file guard rejects >256 KB or non-JSON files cleanly before parsing", () => {
+    expect(
+      validateWardPackFileMeta({ name: "huge-pack.json", type: "application/json", size: MAX_WARD_PACK_BYTES + 1 })
+    ).toEqual({ ok: false, error: "Ward pack file exceeds 256 KB limit." })
+
+    expect(validateWardPackFileMeta({ name: "notes.txt", type: "text/plain", size: 256 }).ok).toBe(false)
+    expect(validateWardPackFileMeta({ name: "photo.json", type: "image/png", size: 256 }).ok).toBe(false)
+    expect(validateWardPackFileMeta({ name: "empty.json", type: "application/json", size: 0 }).ok).toBe(false)
+    expect(validateWardPackFileMeta({ name: "valid.json", type: "", size: 512 })).toEqual({ ok: true })
+    expect(parseWardProtocolPackJson(" ".padEnd(MAX_WARD_PACK_BYTES + 5, "a")).ok).toBe(false)
+  })
+
+  it("3. Active-selection delete resets selection to morning_tablet (never undefined)", () => {
+    const remaining = [
+      { id: "c2", templateId: "eye_drop" as const, title: "Eye Care", order: "Ek boond subah shaam." },
+    ]
+    const resetRes = resolveSelectionAfterCustomDelete("c1", "c1", remaining)
+    expect(resetRes.selectedCardId).toBeNull()
+    expect(resetRes.resetToBuiltIn).toBe(true)
+    expect(resetRes.fallbackTemplate.templateId).toBe("morning_tablet")
+
+    const keepRes = resolveSelectionAfterCustomDelete("c2", "c1", remaining)
+    expect(keepRes.selectedCardId).toBe("c2")
+    expect(keepRes.resetToBuiltIn).toBe(false)
+    expect(keepRes.fallbackTemplate.title).toBe("Eye Care")
+  })
+
+  it("4. Legacy entries inherit base NABH defaults and partial EN/HI notes render cleanly without undefined", () => {
+    const legacyEntry = {
+      id: "legacy_eye",
+      templateId: "eye_drop" as const,
+      title: "Legacy Post-Op Drop",
+      order: "Ek boond subah shaam. Paani se aankh mat dhona.",
+    }
+    const baseEye = SEED.templates.find(t => t.templateId === "eye_drop")!
+    const resolvedLegacy = resolveSavedCustomTemplate(legacyEntry)
+    expect(resolvedLegacy.requiresShowMeCheck).toBe(true)
+    expect(resolvedLegacy.medicationChange).toBe(baseEye.medicationChange)
+    expect(resolvedLegacy.redFlagWarning).toEqual(baseEye.redFlagWarning)
+    expect(resolvedLegacy.followUpWindow).toEqual(baseEye.followUpWindow)
+    expect(resolvedLegacy.wardHelpline).toBe(baseEye.wardHelpline)
+
+    const partialBuilt = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Custom English Only Notes",
+      order: "Aadhi goli subah khali pet. Double dose nahi leni.",
+      medicationChange: "STOP_OLD_MED",
+      stoppedMedicineNote: { hi: "", en: "Stop old 20mg strip" },
+      redFlagWarning: { hi: "गंभीर दर्द हो तो आएं", en: "" },
+      followUpWindow: { hi: "", en: "OPD review in 5 days" },
+    })
+    expect(partialBuilt.ok).toBe(true)
+    if (!partialBuilt.ok) return
+
+    expect(partialBuilt.template.stoppedMedicineNote).toEqual({
+      hi: "Stop old 20mg strip",
+      en: "Stop old 20mg strip",
+    })
+    expect(partialBuilt.template.redFlagWarning).toEqual({
+      hi: "गंभीर दर्द हो तो आएं",
+      en: "गंभीर दर्द हो तो आएं",
+    })
+
+    const stoppedPngCopy = formatBilingualNoteDisplay(
+      partialBuilt.template.stoppedMedicineNote,
+      "dot",
+      "fallback"
+    )
+    const rfPngCopy = formatBilingualNoteDisplay(partialBuilt.template.redFlagWarning, "dot", "fallback")
+    const fuPngCopy = formatBilingualNoteDisplay(partialBuilt.template.followUpWindow, "paren", "fallback")
+    expect(stoppedPngCopy).toBe("Stop old 20mg strip")
+    expect(rfPngCopy).toBe("गंभीर दर्द हो तो आएं")
+    expect(fuPngCopy).toBe("OPD review in 5 days")
+    expect(stoppedPngCopy + rfPngCopy + fuPngCopy).not.toContain("undefined")
+
+    expect(
+      formatBilingualNoteDisplay({ hi: "undefined", en: "Safe check" }, "dot", "fallback")
+    ).toBe("Safe check")
+  })
+
+  it("5. Pre-Audit A: 12 imported Ward Pack cards survive reload AND adding 1 manual card (13 total, never wiped to 5)", () => {
+    const map = new Map<string, string>()
+    const mockStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v)
+      },
+    }
+
+    const packCards = Array.from({ length: 12 }, (_, i) => ({
+      id: `cc_pack_${i + 1}`,
+      templateId: (i % 3 === 0 ? "morning_tablet" : i % 3 === 1 ? "eye_drop" : "maternity_label") as
+        | "morning_tablet"
+        | "eye_drop"
+        | "maternity_label",
+      title: `Hospital Protocol ${i + 1}`,
+      order: `Ward order number ${i + 1}: aadhi goli subah khali pet.`,
+    }))
+    const imported = importWardProtocolPackToStorage(
+      JSON.stringify({ schema: WARD_PACK_SCHEMA, exportedAt: "2026-11-29T08:00:00.000Z", cards: packCards }),
+      mockStorage
+    )
+    expect(imported.ok).toBe(true)
+    expect(imported.cards).toHaveLength(12)
+
+    // Reload read preserves all 12
+    const reloaded = loadSavedCustomCards({ getItem: (k: string) => map.get(k) ?? null })
+    expect(reloaded).toHaveLength(12)
+
+    // Adding 1 manual card appends cleanly without wiping imported pack down to 5
+    const afterManualAdd = saveCustomCardToStorage(
+      {
+        templateId: "morning_tablet",
+        title: "Manual Ward Card 13",
+        order: "Aadhi goli subah khali pet. Double dose nahi leni.",
+      },
+      mockStorage
+    )
+    expect(afterManualAdd).toHaveLength(13)
+    expect(loadSavedCustomCards(mockStorage)).toHaveLength(13)
+
+    // Export omits internal fromPack helper flag
+    const reExported = JSON.parse(exportWardProtocolPackJson(afterManualAdd))
+    expect(reExported.cards).toHaveLength(13)
+    expect("fromPack" in reExported.cards[0]).toBe(false)
+    expect("fromPack" in reExported.cards[12]).toBe(false)
+  })
+
+  it("6. Pre-Audit B: module-level session store preserves cards when storage fails across remount reads", () => {
+    resetCustomCardSessionMemory()
+    const failingMock = {
+      getItem: () => {
+        throw new DOMException("SecurityError", "SecurityError")
+      },
+      setItem: () => {
+        throw new DOMException("QuotaExceededError", "QuotaExceededError")
+      },
+    }
+
+    const s1 = saveCustomCardToStorageWithStatus(
+      { templateId: "morning_tablet", title: "Session Remount 1", order: "Aadhi goli subah khali pet." },
+      failingMock
+    )
+    expect(s1.persisted).toBe(false)
+    expect(s1.cards).toHaveLength(1)
+
+    // Simulate Frame2Console unmount + remount calling fresh loadSavedCustomCardsWithStatus with no args/same store
+    const freshRemountRead = loadSavedCustomCardsWithStatus(failingMock)
+    expect(freshRemountRead.storageAvailable).toBe(false)
+    expect(freshRemountRead.cards).toHaveLength(1)
+    expect(freshRemountRead.cards[0].title).toBe("Session Remount 1")
+    resetCustomCardSessionMemory()
+  })
+
+  it("7. Pre-Audit C: single-language STOP_OLD_MED + redFlagWarning + Show-Me fits 1080x1350 with >=16px gap and zero clipping", () => {
+    const built = buildCustomWardTemplate({
+      templateId: "morning_tablet",
+      title: "Custom Discharge Stop-Med Card",
+      order: "Aadhi goli subah khali pet. Double dose nahi leni. Roz samay par dawai lein aur doctor se checkup karwayein.",
+      medicationChange: "STOP_OLD_MED",
+      stoppedMedicineNote: { hi: "", en: "Stop old 20mg Pantoprazole strip immediately" },
+      redFlagWarning: { hi: "", en: "Return urgently for black stools, dizziness, or chest pain" },
+      followUpWindow: { hi: "", en: "OPD review in 5 days" },
+      wardHelpline: "1800-111-4040",
+      requiresShowMeCheck: true,
+    })
+    expect(built.ok).toBe(true)
+    if (!built.ok) return
+
+    const layout = computeFamilyCardLayout({
+      hasStopOldMed: true,
+      hasNabhSafetyStrip: true,
+      orderLinesCount: 3,
+    })
+    const headerBottom = layout.sheet.y + layout.headerHeight
+    expect(layout.sheet.x + layout.sheet.width).toBeLessThanOrEqual(FAMILY_CARD_WIDTH)
+    expect(layout.sheetBottom).toBeLessThanOrEqual(FAMILY_CARD_HEIGHT)
+    expect(layout.stopStrip).not.toBeNull()
+    expect(layout.nabhStrip).not.toBeNull()
+    expect(layout.stopStrip!.y - headerBottom).toBeGreaterThanOrEqual(16)
+    expect(layout.orderEyebrowY - (layout.stopStrip!.y + layout.stopStrip!.height)).toBeGreaterThanOrEqual(16)
+    expect(layout.nabhStrip!.y - (layout.audioBox.y + layout.audioBox.height)).toBeGreaterThanOrEqual(16)
+    expect(layout.footerY - (layout.nabhStrip!.y + layout.nabhStrip!.height)).toBeGreaterThanOrEqual(16)
+
+    const approxCharMeasurer = { measureText: (text: string) => ({ width: text.length * 8 }) }
+    const stopText = formatBilingualNoteDisplay(built.template.stoppedMedicineNote, "dot", "fallback")
+    const stopLines = wrapCanvasText(approxCharMeasurer, stopText, layout.stopStrip!.width - 170, 2)
+    expect(stopLines.every(l => !l.includes("undefined") && l.length > 0)).toBe(true)
+
+    const rfText = formatBilingualNoteDisplay(built.template.redFlagWarning, "dot", "fallback")
+    const rfLines = wrapCanvasText(approxCharMeasurer, rfText, layout.nabhStrip!.width - 40, 2)
+    expect(rfLines.every(l => !l.includes("undefined") && l.length > 0)).toBe(true)
+    expect(rfLines[rfLines.length - 1].endsWith("…")).toBe(false)
   })
 })

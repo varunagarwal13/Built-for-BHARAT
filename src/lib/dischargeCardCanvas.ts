@@ -176,6 +176,28 @@ function drawWrappedLines(
   return y
 }
 
+function cleanNotePart(raw: unknown): string {
+  if (typeof raw !== "string") return ""
+  const trimmed = raw.trim()
+  return trimmed === "undefined" ? "" : trimmed
+}
+
+/** Format an optional bilingual note without dangling separators, duplicate text, or `"undefined"`. */
+export function formatBilingualNoteDisplay(
+  note: { hi?: string; en?: string } | undefined,
+  mode: "dot" | "paren",
+  fallback: string
+): string {
+  if (!note) return fallback
+  const hi = cleanNotePart(note.hi)
+  const en = cleanNotePart(note.en)
+  if (!hi && !en) return fallback
+  if (hi && en && hi !== en) {
+    return mode === "paren" ? `${hi} (${en})` : `${hi} · ${en}`
+  }
+  return en || hi || fallback
+}
+
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -482,9 +504,11 @@ function renderCardToCanvas(record: SessionRecord): HTMLCanvasElement {
     ctx.fillStyle = "#FFFFFF"
     ctx.fillText(badgeText, ss.x + 30, ss.y + 20)
 
-    const noteCopy = template.stoppedMedicineNote
-      ? `${template.stoppedMedicineNote.hi} · ${template.stoppedMedicineNote.en}`
-      : "पुरानी दवा बंद करें · Do not continue prior strip"
+    const noteCopy = formatBilingualNoteDisplay(
+      template.stoppedMedicineNote,
+      "dot",
+      "पुरानी दवा बंद करें · Do not continue prior strip"
+    )
     const noteX = ss.x + 18 + badgeW + 16
     const noteW = ss.width - (18 + badgeW + 32)
     ctx.fillStyle = "#07164D"
@@ -675,19 +699,21 @@ function renderCardToCanvas(record: SessionRecord): HTMLCanvasElement {
       ctx.fillText(smLabel, smX + 8, ns.y + 15)
     }
 
-    const rfText = template.redFlagWarning
-      ? `${template.redFlagWarning.hi} · ${template.redFlagWarning.en}`
-      : payload.dischargeType === "LAMA"
+    const rfFallback =
+      payload.dischargeType === "LAMA"
         ? "चिकित्सा सलाह के विरुद्ध छुट्टी (LAMA) · खतरे के लक्षण दिखें तो तुरंत अस्पताल लौटें"
         : "खतरे के लक्षण दिखें तो तुरंत वार्ड में संपर्क करें · Return urgently for red-flag symptoms"
+    const rfText = formatBilingualNoteDisplay(template.redFlagWarning, "dot", rfFallback)
     ctx.fillStyle = "#07164D"
     ctx.font = `700 16px ${SANS_STACK}`
     const rfLines = wrapCanvasText(ctx, rfText, ns.width - 40, 2)
     drawWrappedLines(ctx, rfLines, ns.x + 20, ns.y + 40, 22)
 
-    const fuPart = template.followUpWindow
-      ? `Follow-up: ${template.followUpWindow.hi} (${template.followUpWindow.en})`
-      : "Follow-up: As advised on discharge summary"
+    const fuPart = `Follow-up: ${formatBilingualNoteDisplay(
+      template.followUpWindow,
+      "paren",
+      "As advised on discharge summary"
+    )}`
     const helplinePart = template.wardHelpline ? `24/7 Helpline: ${template.wardHelpline}` : ""
     const bottomRowCopy = helplinePart ? `${fuPart}  ·  ${helplinePart}` : fuPart
     ctx.fillStyle = "#0E3AD9"
