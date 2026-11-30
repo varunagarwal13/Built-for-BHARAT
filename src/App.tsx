@@ -611,7 +611,7 @@ export function App() {
     (stage: Stage, rawText: string) => {
       const cur = stateRef.current
       if (!cur.template) return
-      const trimmed = rawText.trim().slice(0, 2000)
+      const trimmed = rawText.trim()
       if (!trimmed) return
       const subToken = nextToken()
       dispatch({ type: "BEGIN_SUBMIT_STAGE", token: subToken })
@@ -632,6 +632,11 @@ export function App() {
     },
     [audio, nextToken]
   )
+
+  const handlePrepareManualInput = useCallback(() => {
+    audio.teardown()
+    settleInterruptedAudioState()
+  }, [audio, settleInterruptedAudioState])
 
   const handleRunEvaluatorSample = useCallback(async () => {
     const cur = stateRef.current
@@ -1176,6 +1181,7 @@ export function App() {
           onStartListening={append => void handleStartListening(append)}
           onPauseListening={handlePauseListening}
           onFinishSpeech={() => void handleFinishLiveSpeech()}
+          onPrepareManualInput={handlePrepareManualInput}
           onSubmitManualTranscript={raw => handleSubmitManualSpeech("A", raw)}
           onRunSample={() => void handleRunEvaluatorSample()}
           onSkipSampleAudio={handleSkipSampleAudio}
@@ -1258,6 +1264,7 @@ export function App() {
           onStartListening={append => void handleStartListening(append)}
           onPauseListening={handlePauseListening}
           onFinishSpeech={() => void handleFinishLiveSpeech()}
+          onPrepareManualInput={handlePrepareManualInput}
           onSubmitManualTranscript={raw => handleSubmitManualSpeech("B", raw)}
           onRunSample={() => void handleRunEvaluatorSample()}
           onSkipSampleAudio={handleSkipSampleAudio}

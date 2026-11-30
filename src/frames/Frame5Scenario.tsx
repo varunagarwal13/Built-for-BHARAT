@@ -6,6 +6,7 @@ import { NurseDetailsDialog, OmitClipDialog } from "./Dialogs"
 import { HighlightedTranscript } from "./EvidencePanels"
 import { useReportShellFrame } from "./ShellContinuity"
 import { VoiceInstrument } from "./VoiceInstrument"
+import { WisprDictationPanel } from "./WisprDictationPanel"
 import { getReminderCue, getStageBRepairHint } from "../lib/repairHints"
 
 export function Frame5Scenario({
@@ -21,9 +22,10 @@ export function Frame5Scenario({
   isPlayingClip,
   onSpeakPrompt,
   onStopPrompt,
-  onStartListening,
+  onStartListening: onStartListeningProp,
   onPauseListening,
   onFinishSpeech,
+  onPrepareManualInput,
   onSubmitManualTranscript,
   onRunSample,
   onSkipSampleAudio,
@@ -57,6 +59,7 @@ export function Frame5Scenario({
   onStartListening: (append: boolean) => void
   onPauseListening: () => void
   onFinishSpeech: () => void
+  onPrepareManualInput?: () => void
   onSubmitManualTranscript?: (raw: string) => void
   onRunSample: () => void
   onSkipSampleAudio: () => void
@@ -78,9 +81,15 @@ export function Frame5Scenario({
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [omitOpen, setOmitOpen] = useState(false)
   const [fallbackDraft, setFallbackDraft] = useState("")
+  const [micStartNonce, setMicStartNonce] = useState(0)
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null)
   const omitTriggerRef = useRef<HTMLButtonElement | null>(null)
   useReportShellFrame("F5")
+
+  const onStartListening = (append = false) => {
+    setMicStartNonce(n => n + 1)
+    onStartListeningProp(append)
+  }
 
   const template = state.template!
   const isPatient = state.viewRole === "PATIENT"
@@ -350,6 +359,23 @@ export function Frame5Scenario({
                         </Button>
                       ))}
                   </div>
+                  {onSubmitManualTranscript && (
+                    <WisprDictationPanel
+                      textareaId="f5-fallback-transcript"
+                      visible={
+                        state.mode === "LIVE" &&
+                        state.acceptedB === null &&
+                        !state.captureError &&
+                        (state.voiceState === "b_ready" || state.voiceState === "b_listening")
+                      }
+                      isListening={state.voiceState === "b_listening"}
+                      scopeKey={`${state.sessionId}:${state.template?.templateId ?? ""}:${state.revision}`}
+                      micStartNonce={micStartNonce}
+                      disabled={state.pendingSubmissionToken !== null}
+                      onPrepareManualInput={onPrepareManualInput}
+                      onSubmitTranscript={onSubmitManualTranscript}
+                    />
+                  )}
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-4 pt-2">
