@@ -1,6 +1,6 @@
 # Samajh aaya? · Discharge Teach-Back
 
-**Team VoiceCoders** · Track 02: Healthcare — *Scaler × Wispr Flow: "India Runs on Voice"*
+**Team VoiceCoders** · Theme: Healthcare access — *Scaler × Wispr Flow: "India Runs on Voice"*
 
 A zero-API-key, browser-based Hindi and Hinglish medication teach-back rehearsal built around fictional, non-PHI discharge cards. Samajh aaya? lets a nurse inspect how a patient or caregiver explains a fictional order and responds to a new situation in Hindi or Hinglish.
 
@@ -10,7 +10,7 @@ A zero-API-key, browser-based Hindi and Hinglish medication teach-back rehearsal
 | **1-Click Judge Path (No Mic Needed)** | Open the URL -> click **Try a Recorded Request**. **Politeness reflex** shows a `0/3` stop. For a receipt, restart the evaluator with **Full teach-back and scenario**, select **Elder Self**, run both samples, choose **Review demo**, confirm the answers and approve (tap **Skip audio** if prompt playback is active) to view the `F7` SHA-256 receipt & `1080×1350` PNG card. |
 | **Linux Compose Smoke CI** | [linux-compose-smoke.yml](https://github.com/varunagarwal13/Built-for-BHARAT/actions/workflows/linux-compose-smoke.yml) (Ubuntu 24.04 Docker build, Nginx on `3000:80`, SPA routing & `/assets/*` MIME/404 checks) |
 | **Technical Spec** | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| **Demo Walkthrough Video** | Add unlisted/public walkthrough link here once uploaded. |
+| **Demo Walkthrough Video** | https://www.youtube.com/watch?v=uRoLqJQV0lA |
 
 ---
 
@@ -91,9 +91,9 @@ npx playwright test --reporter=list           # Chromium E2E across 1440, 1366, 
 | Verification Layer | Source Inventory / Documented Result | What It Verifies |
 |---|---|---|
 | **TypeScript (`npx tsc --noEmit` & `-p tsconfig.app.json`)** | `0` errors (`src/` only) | `tsconfig.json` extends `tsconfig.app.json` (`"include": ["src"]`), so `tsc --noEmit` checks `src/` only (contracts, UI, and exhaustive Stage B action maps; not `tests/`) |
-| **Vitest Unit & Safety Suite (`npx vitest run --pool=forks --maxWorkers=2`)** | **`19` unit files** (`208` tests in the previously documented `de6081e` run and `cec5ffc`) | Hinglish/Devanagari NLU, phonetic fuzzer (`29` fuzz + safety controls), `customRegimen`, Doctor dictation, repair hints, audio release/WAV/RMS guards, canonical SHA-256 & tamper detection, and fallback resilience |
-| **Playwright Chromium E2E (`npx playwright test --reporter=list`)** | **`14` Chromium spec files (`59` tests) previously documented on `de6081e`**; **`15` spec files (`68` tests)** on `cec5ffc` across 4 viewports (`1440×900`, `1366×640`, `768×1024`, `375×812`) | End-to-end `F1`–`F7` workflows, mocked `SpeechRecognition` & `SAM-01` over-limit guards, Wispr Flow on-demand/fallback dictation, role isolation (`Doctor \| Nurse \| Patient` & Home links), `1080×1350` PNG & audit CSV exports, audio teardown races, `>=44px` hit targets, and `0px` overflow / `0` overlaps |
-| **Linux Compose Smoke CI ([`linux-compose-smoke.yml`](.github/workflows/linux-compose-smoke.yml))** | **Green CI run on `de6081e`** (Ubuntu `24.04`) | Clean `docker compose up --build -d` with no `.env`, HTTP `200` on `/` & `/teach-back`, JavaScript MIME checks on `/assets/*.js`, and HTTP `404` on `/assets/missing.woff2` *(separate from the source test inventory and local runs above)* |
+| **Vitest Unit & Safety Suite (`npx vitest run --pool=forks --maxWorkers=2`)** | 19 unit files (212 tests, 0 failed on 0d3f1a9; 208 tests on de6081e/cec5ffc) | Hinglish/Devanagari NLU, phonetic fuzzer (`29` fuzz + safety controls), `customRegimen`, Doctor dictation, repair hints, audio release/WAV/RMS guards, canonical SHA-256 & tamper detection, and fallback resilience |
+| **Playwright Chromium E2E (`npx playwright test --reporter=list`)** | 15 spec files (68 tests on cec5ffc; 20/20 targeted Playwright on 0d3f1a9 across 4 viewports: 1440×900, 1366×640, 768×1024, 375×812) | End-to-end `F1`–`F7` workflows, mocked `SpeechRecognition` & `SAM-01` over-limit guards, Wispr Flow on-demand/fallback dictation, role isolation (`Doctor \| Nurse \| Patient` & Home links), `1080×1350` PNG & audit CSV exports, audio teardown races, `>=44px` hit targets, and `0px` overflow / `0` overlaps |
+| **Linux Compose Smoke CI ([`linux-compose-smoke.yml`](.github/workflows/linux-compose-smoke.yml))** | Green CI Run 46401196933 on 0d3f1a9 (Ubuntu 24.04) — https://github.com/varunagarwal13/Built-for-BHARAT/actions/runs/46401196933 | Clean `docker compose up --build -d` with no `.env`, HTTP `200` on `/` & `/teach-back`, JavaScript MIME checks on `/assets/*.js`, and HTTP `404` on `/assets/missing.woff2` *(separate from the source test inventory and local runs above)* |
 
 ---
 
@@ -119,5 +119,5 @@ npx playwright test --reporter=list           # Chromium E2E across 1440, 1366, 
 | **Shared-Device Storage & Integrity** | Receipts use the IndexedDB database `DischargeTeachBack` (opened by `TeachBackDB`) + UTF-16 sorted canonical JSON + SHA-256 (`MAX_CANONICAL_JSON_DEPTH = 64` + `sha256Portable` fallback). On an unauthenticated shared device without login or hardware keys, digests verify local content integrity and human-attested review — not staff cryptographic authentication. |
 | **Physical Hardware Scope** | Audio lock, `>=250 ms` release barrier, `SILENCE_PEAK_RMS_THRESHOLD = 0.004`, and WAV encoding are verified under Vitest and Chromium mocks; noisy physical clinic microphones and native iOS/WhatsApp `.wav` playback require on-device clinical pilot verification. |
 
-##9. Youtube Demo Link
-https://youtu.be/uRoLqJQV0lA
+## 9. Demo Walkthrough Video
+https://www.youtube.com/watch?v=uRoLqJQV0lA
