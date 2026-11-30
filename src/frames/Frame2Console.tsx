@@ -330,6 +330,13 @@ export function Frame2Console({
       ? SEED.templates.find(t => t.templateId === handoffTemplateId) ?? null
       : null)
 
+  const isUnassignedSharedPatientTab =
+    consoleTab === "LIVE" &&
+    viewRole === "PATIENT" &&
+    !isHomePracticeLink &&
+    !invalidPatientLinkMessage &&
+    !assignedPatientTemplate
+
   return (
     <main data-frame="F2" data-voice-state="setup" className="py-6 sm:py-8">
       <div className="nurse-container space-y-6">
@@ -360,7 +367,7 @@ export function Frame2Console({
                   Home
                 </NurseMotionButton>
               </>
-            ) : viewRole === "PATIENT" ? (
+            ) : viewRole === "PATIENT" && !isUnassignedSharedPatientTab ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -458,8 +465,74 @@ export function Frame2Console({
 
             <WisprParserSandbox />
           </div>
-        ) : viewRole === "PATIENT" ? (
-          invalidPatientLinkMessage ? (
+        ) : (
+          <>
+            {(viewRole !== "PATIENT" || isUnassignedSharedPatientTab) && (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div
+                  role="tablist"
+                  aria-label="Workspace view"
+                  className="surface-context inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] p-1"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={viewRole !== "PATIENT" && staffTab === "doctor"}
+                    onClick={() => {
+                      setStaffTab("doctor")
+                      onSetViewRole("NURSE")
+                    }}
+                    className={cn(
+                      "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
+                      viewRole !== "PATIENT" && staffTab === "doctor"
+                        ? "console-tab-active"
+                        : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
+                    )}
+                  >
+                    Doctor
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-label="Nurse Desk"
+                    aria-selected={viewRole !== "PATIENT" && staffTab === "nurse"}
+                    onClick={() => {
+                      setStaffTab("nurse")
+                      onSetViewRole("NURSE")
+                    }}
+                    className={cn(
+                      "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
+                      viewRole !== "PATIENT" && staffTab === "nurse"
+                        ? "console-tab-active"
+                        : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
+                    )}
+                  >
+                    Nurse
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-label="Patient View"
+                    aria-selected={viewRole === "PATIENT"}
+                    onClick={() => {
+                      setStaffTab("nurse")
+                      onSetViewRole("PATIENT")
+                    }}
+                    className={cn(
+                      "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
+                      viewRole === "PATIENT"
+                        ? "console-tab-active"
+                        : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
+                    )}
+                  >
+                    Patient
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {viewRole === "PATIENT" ? (
+              invalidPatientLinkMessage ? (
             <div className="space-y-6">
               <div className="relative pb-3">
                 <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
@@ -593,7 +666,7 @@ export function Frame2Console({
             <div className="space-y-6">
               <div className="relative pb-3">
                 <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
-                  No ward case assigned
+                  No discharge card assigned yet
                 </h1>
                 <span
                   aria-hidden="true"
@@ -602,94 +675,19 @@ export function Frame2Console({
               </div>
 
               <section
-                aria-label="Patient handoff required"
-                className="surface-sheet space-y-4 p-6 sm:p-8"
+                aria-label="Patient discharge status"
+                className="surface-sheet space-y-3 p-6 sm:p-8"
               >
                 <p className="text-base font-semibold leading-[1.5] text-[#07164D]">
-                  Open Ward Cases from Nurse Desk and choose Hand to Patient to assign a discharge card before starting patient practice.
+                  Your assigned discharge card will appear here once your nurse shares your patient link or assigns a card.
                 </p>
-                <p className="text-sm font-medium text-[#07164D]/80">
-                  Shared ward device: Nurse taps Hand to Patient — or open a Nurse-shared Patient Link on the patient&apos;s own phone.
+                <p lang="hi-IN" className="text-sm font-medium leading-[1.5] text-[#07164D]/80">
+                  जब नर्स आपका डिस्चार्ज कार्ड या लिंक साझा करेंगी, तो वह यहाँ दिखाई देगा।
                 </p>
-                <div className="flex flex-wrap items-center gap-3">
-                  <NurseMotionButton
-                    type="button"
-                    onClick={() => {
-                      setStaffTab("nurse")
-                      setCasesOpen(true)
-                      onSetViewRole("NURSE")
-                    }}
-                    icon={<ClipboardList className="size-4" />}
-                    className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
-                  >
-                    Open Ward Cases
-                  </NurseMotionButton>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => onSetViewRole("NURSE")}
-                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
-                  >
-                    Return to Nurse Desk
-                  </Button>
-                </div>
               </section>
             </div>
           )
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div
-                role="tablist"
-                aria-label="Workspace view"
-                className="surface-context inline-flex flex-wrap gap-1 rounded-[var(--control-radius)] border border-[#D8E2EF] p-1"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={staffTab === "doctor"}
-                  onClick={() => setStaffTab("doctor")}
-                  className={cn(
-                    "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
-                    staffTab === "doctor"
-                      ? "console-tab-active"
-                      : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
-                  )}
-                >
-                  Doctor
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-label="Nurse Desk"
-                  aria-selected={staffTab === "nurse"}
-                  onClick={() => setStaffTab("nurse")}
-                  className={cn(
-                    "min-h-11 rounded-[var(--radius-inset)] px-3.5 py-2 text-sm font-semibold transition-colors duration-[140ms]",
-                    staffTab === "nurse"
-                      ? "console-tab-active"
-                      : "bg-transparent text-[#07164D] hover:bg-[#FFFFFF] hover:text-[#07164D]"
-                  )}
-                >
-                  Nurse
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-label="Patient View"
-                  aria-selected={false}
-                  onClick={() => {
-                    setStaffTab("nurse")
-                    onSetViewRole("PATIENT")
-                  }}
-                  className="min-h-11 rounded-[var(--radius-inset)] bg-transparent px-3.5 py-2 text-sm font-semibold text-[#07164D] transition-colors duration-[140ms] hover:bg-[#FFFFFF] hover:text-[#07164D]"
-                >
-                  Patient
-                </button>
-              </div>
-            </div>
-
-            {staffTab === "doctor" ? (
+        ) : staffTab === "doctor" ? (
               <div className="space-y-6">
                 <div className="relative pb-3">
                   <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">

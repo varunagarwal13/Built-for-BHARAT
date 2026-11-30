@@ -219,14 +219,31 @@ test.describe("Patient Home Re-Practice Link & Common Doubts E2E (4 Viewports)",
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await page.addInitScript(attachHomeMockScript())
 
-      // 1. Unassigned F2 Patient tab -> 1-click "Open Ward Cases" bridge -> Copy Patient Link
+      // 1. Unassigned F2 Patient tab shows patient-only empty state (no staff buttons); Nurse tab opens Ward Cases -> Copy Patient Link
       await page.goto("http://localhost:3000/console")
       await expect(page.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveAttribute("aria-selected", "true")
 
       await page.getByRole("tab", { name: "Patient View", exact: true }).click()
-      await expect(page.getByRole("heading", { name: "No ward case assigned", exact: true })).toBeVisible()
-      const openWardBtn = page.getByRole("button", { name: "Open Ward Cases", exact: true })
-      await expectMinHeight(openWardBtn, `Unassigned Patient Open Ward Cases (${vp.name})`)
+      await expect(page.getByRole("heading", { name: "No discharge card assigned yet", exact: true })).toBeVisible()
+      await expect(
+        page.getByText(
+          "Your assigned discharge card will appear here once your nurse shares your patient link or assigns a card.",
+          { exact: true }
+        )
+      ).toBeVisible()
+      await expect(
+        page.getByText("जब नर्स आपका डिस्चार्ज कार्ड या लिंक साझा करेंगी, तो वह यहाँ दिखाई देगा।", { exact: true })
+      ).toBeVisible()
+      await expect(page.getByRole("button", { name: "Open Ward Cases", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Return to Nurse Desk", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("tab", { name: "Patient View", exact: true })).toHaveAttribute("aria-selected", "true")
+      await measureSurface(page, `Home-Unassigned-Patient (${vp.name})`)
+
+      await page.getByRole("tab", { name: "Nurse Desk", exact: true }).click()
+      await expect(page.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveAttribute("aria-selected", "true")
+
+      const openWardBtn = page.getByRole("button", { name: /^Ward Cases/ })
+      await expectMinHeight(openWardBtn, `Nurse Ward Cases (${vp.name})`)
       await openWardBtn.click()
       const wardDlg = page.getByRole("dialog", { name: "Ward Cases (Demo)" })
       await expect(wardDlg).toBeVisible()

@@ -273,12 +273,15 @@ test.describe("4-Viewport Role Isolation, 44px Targets, Modals & Receipt Integri
       await measureSurface(page, `Modal-SavedReceipts (${vp.name})`, "dialog")
       await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click()
 
-      // Unassigned Patient tab guard
+      // Unassigned Patient tab guard (patient-only empty state, top tabs stay functional)
       await page.getByRole("tab", { name: "Patient View", exact: true }).click()
-      await expect(page.getByRole("heading", { name: "No ward case assigned", exact: true })).toBeVisible()
+      await expect(page.getByRole("heading", { name: "No discharge card assigned yet", exact: true })).toBeVisible()
+      await expect(page.getByRole("button", { name: "Open Ward Cases", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Return to Nurse Desk", exact: true })).toHaveCount(0)
       await expect(page.getByRole("button", { name: "Start teach-back", exact: true })).toHaveCount(0)
       await measureSurface(page, `F2-Patient-unassigned (${vp.name})`)
-      await page.getByRole("button", { name: "Return to Nurse Desk", exact: true }).first().click()
+      await page.getByRole("tab", { name: "Nurse Desk", exact: true }).click()
+      await expect(page.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveAttribute("aria-selected", "true")
 
       // Doctor tab -> Doctor Order modal + Create Custom Ward Card modal + 44px checks
       await page.getByRole("tab", { name: "Doctor", exact: true }).click()
