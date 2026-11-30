@@ -8,6 +8,8 @@ forensic_work/
 test-results/
 playwright-report/
 .playwright-mcp/
+round2-pitch-output/
+tmp-pdf-assets/
 .DS_Store
 Thumbs.db
 *.log

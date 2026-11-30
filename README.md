@@ -1,114 +1,120 @@
 # Samajh aaya? · Discharge Teach-Back
 
-A browser-based Hindi/Hinglish teach-back rehearsal using fictional, non-PHI discharge cards.
+**Team VoiceCoders** · Track 02: Healthcare — *Scaler × Wispr Flow: "India Runs on Voice"*
 
-**Run locally** — `docker compose up --build` → http://localhost:3000 (`3000:80`, no `.env` or API key).
-**Live URL** — https://samjha-one.vercel.app/ · **Green Linux Compose CI (`847b949`)** — https://github.com/varunagarwal13/Built-for-BHARAT/actions/runs/46248178541 (Ubuntu 24.04 Linux Compose Smoke).
-**60-second judge path** — Try a Recorded Request → Politeness reflex → Start practice → Run sample answer → RED 0/3. Choose another card → Discard rehearsal → Full teach-back and scenario → Elder Self → Start practice → Run sample answer → Agla sawaal → Run sample answer → Review demo. At review, select I checked the answers, then Approve & Seal to open the receipt. Use Skip audio when shown.
-**Verification** — 154 Vitest unit tests across 14 suites · 40 Chromium Playwright specs across 10 E2E suites (4 viewports: `1440×900`, `1366×640`, `768×1024`, `375×812`).
-**Evaluator & Ward Tools** — 3-Actor Relay (**Doctor Order (Wispr) autofill** via `src/domain/orderDictation.ts` → **Nurse Desk** → isolated **Patient View**), isolated local Ward Cases roster (`samajh_ward_cases_v1`, zero PHI), F2 Custom Ward Card Creator (parameterized `customRegimen`, protocol-consistency guard requiring displayed `order` to match the selected scoring protocol, offline Ward Protocol Pack `.json` with `Scored rehearsal unavailable` inspection/export for mismatched legacy cards), F2 Wispr Parser Sandbox, Saved Receipts Ward Audit `.csv`, and F7 1080×1350 Family Card PNG.
-**Speech, Offline Boundary & Architecture** — Offline scripted evaluator and local scoring, Stage A text recovery, and browser Web Speech for the live two-stage path (Wispr Flow Desktop operates as an external OS dictation input); browser-local zero-API-key storage, SHA-256 receipts, 5-second mono PCM16 WAV (at the browser's decoded sample rate), and PNG export (`wispr-flow-import.csv` is a separate 1-column desktop import; live browser Web Speech ASR uses the browser's speech service when online and requires explicit consent disclosure on `F3`). Technical & hospital IT spec: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-**Provenance** — Synthetic reconstructions for rehearsal. Human approval is required. The receipt digest checks local content integrity.
+A zero-API-key, browser-based Hindi and Hinglish medication teach-back rehearsal built around fictional, non-PHI discharge cards. Designed so nurses and caregivers verify actual spoken understanding — not polite nods — before a patient leaves the ward.
+
+| Instant Verification | Resource |
+|---|---|
+| **Live Prototype** | https://samjha-one.vercel.app/ |
+| **1-Click Judge Path (No Mic Needed)** | Open the URL -> click **Try a Recorded Request** -> pick **Politeness reflex** (`RED 0/3`) or **Full teach-back and scenario** (`READY` -> `GREEN`) -> complete `F3`–`F6` -> **Approve & Seal** -> view `F7` SHA-256 receipt & `1080×1350` PNG card (tap **Skip audio** if voice playback is slow). |
+| **Linux Compose Smoke CI** | [linux-compose-smoke.yml](https://github.com/varunagarwal13/Built-for-BHARAT/actions/workflows/linux-compose-smoke.yml) (Ubuntu 24.04 Docker build, Nginx on `3000:80`, SPA routing & `/assets/*` MIME/404 checks) |
+| **Technical Spec** | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| **Demo Walkthrough Video** | Add unlisted/public walkthrough link here once uploaded. |
 
 ---
 
-## 1. Quick Start (`3000:80`, Zero `.env`, Zero API Keys)
+## 1. The Clinical Problem & 3-Step Workflow
 
-No `.env` file, API key, remote model, or backend service is required.
+At Indian hospital discharge counters, elderly patients routinely nod *"Haan ji, sab samajh gaya"* out of politeness or deference, masking dose errors, empty-stomach vs after-food mix-ups, or double-dosing risks.
+
+**Step 1 · Catch the Politeness Reflex & Check 3 Core Items (`F4`)**
+- Mere agreement (*"Haan ji, theek hai beta"*) scores **`RED 0/3`** (`POLITENESS_ONLY`) and blocks forward progress.
+- The speaker explains dose + unit, timing/food relation, card safety rule, and daily frequency (when specified) in Hindi, Hinglish, or English, with card-accurate bilingual fix/missing hints (`मात्रा / Dose`, `समय और खाना / Timing & food`, `सावधानी / Safety rule`, `दिन में कितनी बार / Times per day`) directly above **Dobara samjhaayein**.
+
+**Step 2 · Forced-Inference Scenario & Optional 5-Second Voice Reminder (`F5`)**
+- Passing Stage A unlocks an independent real-world scenario (e.g., *"Subah chai-paratha kha liya..."*, tap water near eyes, unlabeled blister strip, or missed bedtime dose).
+- Passing Stage B (`GREEN`) enables an optional **5-second own-voice `.wav` reminder** (`encodeWav`, mono PCM16 WAV at the browser's decoded sample rate) after the asynchronous speech-recognition end latch + `250 ms` hardware release barrier, preceded by a one-line card-aware reminder cue clarifying to speak the take-home rule rather than repeating the question.
+
+**Step 3 · Clinician Review, SHA-256 Sealing & Family Outputs (`F6` -> `F7`)**
+- Shared-device patient hand-offs require an explicit **Clinician Exit** takeover before exposing nurse sign-off controls (`Approve & Seal`), including optional **NABH `AAC.12` LAMA risk disclosure** (`lamaRisksExplained`) and **AHRQ Tool 5 `Show-Me` check** for dropper/inhaler cards (`requiresShowMeCheck`).
+- Sealing writes a canonical JSON `ReceiptPayload` + `sha256` digest to local IndexedDB (`TeachBackDB`) and unlocks the client-side **`1080×1350` Bilingual Family Card PNG**, `.json` receipt export, `.wav` reminder playback/export, non-PHI **Ward Shift Audit `.csv`**, and **Copy Patient Link**.
+
+---
+
+## 2. Role Architecture (`Doctor` | `Nurse` | `Patient`)
+
+- **Doctor (`Doctor` tab on `F2`)**: Dictate discharge orders via OS dictation / Wispr Flow (`1-0-1`, `OD/BD/TDS/AC/PC/HS`, `STOP_OLD_MED`, bed label, follow-up window) using deterministic [`src/domain/orderDictation.ts`](src/domain/orderDictation.ts) to pre-fill and publish custom `customRegimen` cards into the Nurse queue (`samajh_ward_cases_v1`), or export/import offline `.json` protocol packs (`samajh-ward-pack-v1`).
+- **Nurse (`Nurse` tab default on `/console`)**: Run bedside teach-back on built-in or doctor-issued cards, manage demo cases in **Ward Cases**, review **Saved receipts** and export formula-safe **Ward Audit `.csv`**, and export the Wispr Flow medical dictionary. Clicking **Patient** directly without an assigned case fails closed (`No ward case assigned`) and provides a 1-click **Open Ward Cases** bridge alongside **Return to Nurse Desk**.
+- **Patient (Shared Ward Device vs Home Phone Isolation)**:
+  - *Shared Ward Device (`Hand to Patient`)*: hides staff/doctor controls on `F2`–`F5`, exposes quiet **Clinician Exit** (`Return to Nurse Desk`), and pauses at `F6` hand-back until **Clinician Exit** takeover unlocks **Approve & Seal**.
+  - *Patient Home Re-Practice Link (`Copy Patient Link` -> `?mode=patient&card=...` or `?mode=patient&custom=...`)*: validated strictly by [`src/lib/patientShareLink.ts`](src/lib/patientShareLink.ts) (`MAX_PATIENT_LINK_CUSTOM_BYTES = 2048`, zero IndexedDB creation), renders plain-language **Who is speaking? · कौन बोल रहा है?** on `F3`, opens the deterministic offline **`Common doubts · सवाल`** Q&A + voice drawer ([`src/domain/patientDoubts.ts`](src/domain/patientDoubts.ts)) exclusively in Patient views (`F2` card, `F3` Patient, `F6` Home-complete), ends at a local-only **Practice complete** `F6` screen (`Approve & Seal` absent), and routes **Home** (`Exit home practice`) / invalid links back to Public Home `/` (`F1`) with zero Nurse Desk leakage.
+
+---
+
+## 3. Wispr Flow Integration
+
+- **Doctor Order Live Dictation**: Doctors dictate directly into the Wispr-ready order box on `Doctor Order (Wispr)` (or fallback transcript inputs `#f4-fallback-transcript` / `#f5-fallback-transcript` if Web Speech is unavailable). No Wispr SDK or cloud key is embedded; Wispr Flow Desktop acts as an OS-level dictation source feeding pure deterministic parsers.
+- **60-Word Medical Dictionary (`Tools` / `F1` modal)**:
+  - `wispr-flow-import.csv`: headerless, no-BOM, 1-column UTF-8 CSV containing all 60 preferred Roman terms from [`src/domain/seed.json`](src/domain/seed.json) for Wispr Flow Desktop bulk import.
+  - `wispr-medical-dictionary-d1.csv`: 4-column reference CSV (`id,roman,devanagari,aliases`) including clinician aliases (`doctor`, `डॉक्टर`, `डाक्टर` mapped to `nurse`).
+  - `wispr-medical-dictionary-d1.txt`: newline-delimited Roman vocabulary list.
+
+---
+
+## 4. Deterministic Indic Voice NLU & Safety Architecture
+
+All teach-back scoring runs locally, purely, and synchronously in [`src/domain/parser.ts`](src/domain/parser.ts) (`parseMedicalTeachBack`) with zero LLM calls, timers, or hidden cross-patient state:
+
+- **Algorithmic Indic Phonetic Canonicalizer (`indicPhoneticKey`) & Stemmer (`matchHindiVerbStem`)**: Normalizes Unicode NFC, strips nukta combining marks, folds chandrabindu->anusvara, folds Devanagari matra vowel lengths (`ी→ि`, `ू→ु`, `ै→े`, `ौ→ो`), and folds sibilants (`श/ष→स`) strictly inside dictionary lookup with `PHONETIC_SAFETY_EXCLUSIONS` blocking numbers, negators, clinical opposites (`पहले`/`बाद`, `सुबह`/`रात`, `खाली`/`भरा`), and short pronouns; conjugates Hindi verb roots (`पूछ`, `पढ़`, `देख`, `मिला`, `ले`, `खा`, `डाल`, `धो`, `रोक`, `छोड़`, etc.) cleanly while preserving contextual meal/obligation barriers.
+- **Compound Pre-Splitting & Context Guards**: `splitIndicCompoundWord` separates Devanagari compounds (`खालीपेट`, `भूखेपेट`, `एकसाथ`, `दोबार`, `तीनबार`, `खानाखाने`, `सुबहशाम`, `आइड्रॉप`) with exact raw UTF-16 byte spans; `resolveContextualTokens` enforces biomarker-safe `लेवल→लेबल` (without mutating `शुगर/बीपी लेवल`), unit-guarded `आदि/आदी→आधी`, and the perfective meal guard (`नाश्ता खा लिया`).
+- **Clause & Negation Safety Barriers**: `±3`-token negation scoping (`resolveNegationAndScope`), `अगर...तो` conditional clause barriers, overdose tuple trapping, Bidi override ambiguity flagging, `STOP_OLD_MED` continuation checks, and `MAX_PARSER_INPUT_CHARS = 2000` UTF-16 code units fail-closed (`UNCLEAR / NO_SIGNAL` — no prefix scoring).
+- **Android Chrome `SpeechRecognition` Hardening & Capture Guards**: [`src/audio/speech.ts`](src/audio/speech.ts) deduplicates overlapping boundary final chunks (`mergeFinalSegments`), safely reconciles `maxAlternatives = 3` hypotheses without leaking wrong numbers/actions (`reconcileAlternatives`, `alternativesDisagree`, `SegmentAccumulator`), and pairs with `SILENCE_PEAK_RMS_THRESHOLD = 0.004` (`src/audio/analyser.ts`) and `MAX_CANONICAL_JSON_DEPTH = 64` SHA-256 canonical serialization (`src/storage/hash.ts`).
+
+---
+
+## 5. Quick Start (Zero API Keys · Single-Port `3000:80`)
+
+### Docker Compose (Recommended Clean Verification)
 
 ```sh
 docker compose up --build
 ```
 
-Then open [http://localhost:3000](http://localhost:3000).
+Open **http://localhost:3000** (single exposed host port `3000:80`; requires zero `.env` files, API keys, or backend services).
 
-- Single exposed host port: `3000:80` (Nginx serving the built Vite + React static bundle).
-- Expected Nginx routing (enforced by [`nginx.conf`](nginx.conf) and tested on Ubuntu 24.04 in [`.github/workflows/linux-compose-smoke.yml`](.github/workflows/linux-compose-smoke.yml)):
-  - `GET /` → application entry (`F1`, HTTP `200`)
-  - `GET /teach-back` → SPA `index.html` fallback (byte-identical to `/`, HTTP `200`)
-  - `GET /assets/<bundle>.js` → immutable JS asset (`HTTP 200`, JavaScript MIME)
-  - `GET /assets/missing.woff2` → missing asset fails closed (`HTTP 404`)
-- Offline air-gapped image save/load:
-  ```sh
-  docker image save -o discharge-teachback.tar discharge-teachback:1
-  docker image load -i discharge-teachback.tar
-  docker compose up --no-build --pull never
-  ```
-
----
-
-## 2. Keyless Evaluator Flow & Built-In Tools
-
-In an isolated headless Chromium run with scripted input, the full **60-second judge path** above completed in **1.16 s** wall-clock (`< 60 s`).
-
-1. Open [http://localhost:3000](http://localhost:3000) (`F1`) and click **Try a Recorded Request**.
-2. In **Choose a discharge card** (`F2`), test either:
-   - **Evaluator presets**: `Full teach-back and scenario` (`full_pass`), `Politeness reflex` (`politeness`), `Dangerous dose conflict` (`dose_conflict`), `Negation trap` (`negation_trap`), or `Noisy or interrupted answer` (`noisy`).
-   - **Wispr Parser Sandbox**: a browser-local deterministic input panel directly on `F2` that feeds pasted or dictated text straight into deterministic `parseMedicalTeachBack` (`p1/d1`) and visualizes `±3` Hindi negation scope (`Δ3` in-scope vs `Δ4` stray). It uses no Wispr SDK and has no built-in Wispr Flow ASR runtime.
-3. On **Who will answer?** (`F3`), select an observed speaker (**Elder Self** or **Caregiver Co-Verified**) and click **Start practice**.
-4. Advance through Stage A (`F4`, **Apne shabdon mein batayein**) and Stage B (`F5`, **Ab kya karenge?**) with **Run sample answer** (**Skip audio** skips optional local voice playback if voices are installed), then click **Review demo**.
-5. On **Review before sealing** (`F6`), for physical-technique cards with `Show-Me` enabled (`requiresShowMeCheck`, such as `eye_drop` or inhaler/drop custom cards), the **Show-Me check (AHRQ)** rehearsal field starts unselected and requires an explicit reviewer selection (**Observed safely**, **Corrected at bedside**, or **Caregiver demo**) before sealing; check **I checked the answers** and click **Approve & Seal** to write the canonical receipt (`EVALUATOR_DEMO`, `clipDisposition: "SCRIPTED"`) and SHA-256 digest to IndexedDB (`F7`).
-6. On `F7` **Verified Receipt**, inspect the digest and raw evidence, re-run **Verify again**, or generate/download the client-side **1080×1350 Family Card PNG** (`Download family card` / `Preview family card`; blocked automatically if receipt integrity fails).
-
----
-
-## 3. Deterministic Indic NLU, Doctor Dictation & Adversarial Hardening
-
-`parseMedicalTeachBack(input: ParseInput): ParseResult` in [`src/domain/parser.ts`](src/domain/parser.ts) and `parseDictatedWardOrder(rawText: string)` in [`src/domain/orderDictation.ts`](src/domain/orderDictation.ts) are pure, stateless, and synchronous:
-
-- Preserves raw UTF-16 spans, punctuation, Roman/Devanagari tokens, and `±3`-token clause negation scope without hallucinating missing slots or choosing between conflicting ASR alternatives.
-- Separates core 3-slot teach-back comprehension (`dose_qty`, `timing_food`, `prohibition_or_redflag`) from explicit `frequency` when specified on a card, supports parameterized `customRegimen` cards (`route`, `timing`, `frequencyPerDay`, `doseUnits`), enforces bare old-medicine continuation detection on `STOP_OLD_MED`, and flags Bidi RTL override controls as `AMBIGUOUS`.
-- Enables deterministic Doctor Order (`1-0-1`, `0-0-1`, `0.5-0-0`, Hinglish/Devanagari) extraction in [`src/domain/orderDictation.ts`](src/domain/orderDictation.ts) with fail-closed conflict detection, ZWJ/Bidi stripping, and pre-filled Custom Ward Card creation.
-- Enforces Stage B independence (`READY` on Stage A never satisfies Stage B, and conflicting immediate actions veto `ASK_NURSE`).
-- Maps authorized clinician aliases (`"doctor"`, `"डॉक्टर"`, `"डाक्टर"`) onto the `nurse` lexeme (`d1`).
-
-Run the deterministic unit, clinical-safety, security, and audio-race Vitest suites:
+### Local Node / Vite Development & Test Commands
 
 ```sh
-npm test
+npm install
+npm run dev                                   # Vite dev server
+npm run build                                 # tsc --noEmit -p tsconfig.app.json && vite build
+npx tsc --noEmit                              # Root TypeScript verification
+npx vitest run --pool=forks --maxWorkers=2    # Deterministic Vitest unit/safety suite
+npx playwright test --reporter=list           # Chromium E2E across 1440, 1366, 768, 375 viewports
 ```
 
 ---
 
-## 4. Wispr Flow 60-Word Medical Dictionary Export
+## 6. Verified Quality Gates & Scope Distinction
 
-Click **Export Wispr Flow 60-Word Medical Dictionary** on `F1` to preview or export the bundled 60-entry `d1` vocabulary ([`src/domain/seed.json`](src/domain/seed.json)):
-
-- **Download Wispr Flow import CSV** (`wispr-flow-import.csv`): headerless, no-BOM, 1-column UTF-8 CSV (60 unique preferred Roman terms in seed order) formatted for Wispr Flow Desktop bulk import (`<= 2` headerless columns). CSV structure is verified locally against the seed; import inside the Wispr Flow Desktop client itself has not been tested in this environment.
-- **Download CSV** (`wispr-medical-dictionary-d1.csv`): 61-line 4-column **reference CSV** (`id,roman,devanagari,aliases`) retaining IDs, Devanagari spellings, and pipe-joined aliases (including `doctor`, `डॉक्टर`, and `डाक्टर` on `nurse`).
-- **Download TXT** (`wispr-medical-dictionary-d1.txt`): newline-delimited list of the 60 preferred Roman terms in seed order.
-
-All parser rules and UI paths run from the bundled local seed cleanly whether or not Wispr Flow is installed.
-
----
-
-## 5. Non-PHI Sample Provenance & Limitations
-
-- **Fictional synthetic samples only**: all three active cards (`morning_tablet`, `eye_drop`, `maternity_label`, `version: 1`) are non-PHI **synthetic reconstructions** (`SYNTHETIC_RECONSTRUCTION`) created for software demonstration and teach-back rehearsal. No clinical review sign-off, hospital accreditation, institution endorsement, outcome claim, or real participant field evaluation accompanies this repository.
-- **Custom card instruction consistency & Show-Me rehearsal field**: custom cards enforce exact wording alignment between the displayed Hindi/Hinglish instruction (`order`) and the selected scoring protocol or structured `customRegimen` before rehearsal begins (legacy imported pack mismatches display `Scored rehearsal unavailable` for inspection/export only). On `F6`, when enabled on a physical-technique card (`requiresShowMeCheck`), `Show-Me check (AHRQ)` starts unselected with no default preselection and requires an explicit reviewer choice (`Observed safely`, `Corrected at bedside`, or `Caregiver demo`) before sealing.
-- **No medical advice or ordering**: the software never calculates doses, recommends regimens, diagnoses conditions, or alters discharge orders. Human review at `F6` is required before sealing any rehearsal.
-- **Live microphone & phone behavior unverified in physical hardware**: the single-stream ownership lock, `>=250 ms` ASR-end release barrier, and 5-second mono PCM16 WAV (at the browser's decoded sample rate) encoder are covered under Vitest unit tests and Chromium mock doubles; live Android/iOS microphone capture, background-noise speech recognition accuracy, and native phone/WhatsApp WAV playback remain unverified on physical mobile devices.
-- **Web Speech notice**: Live mode (`F3`→`F5`), if enabled by a user, relies on the browser's built-in `SpeechRecognition` engine, which may transmit audio over browser vendor services and requires explicit consent disclosure on `F3`.
-- **Shared-device storage boundary**: IndexedDB receipts (`TeachBackDB`), canonical JSON encoding, and SHA-256 verification detect local tampering or corruption offline, but on an unauthenticated shared device without hardware-backed keys, digests certify local content integrity only — they cannot prove staff identity or prevent device-level deletion.
+| Verification Layer | Current Measured Result | What It Verifies |
+|---|---|---|
+| **TypeScript (`npx tsc --noEmit` & `-p tsconfig.app.json`)** | `0` errors | Strict ES2022 + DOM type safety across `src/`, `tests/`, contracts, and exhaustive Stage B action maps |
+| **Vitest Unit & Safety Suite (`npx vitest run --pool=forks --maxWorkers=2`)** | **`19` suites · `208` tests passed** | Hinglish/Devanagari NLU, phonetic fuzzer (`29` fuzz + safety controls), `customRegimen`, Doctor dictation, repair hints, audio release/WAV/RMS guards, canonical SHA-256 & tamper detection, and fallback resilience |
+| **Playwright Chromium E2E (`npx playwright test --reporter=list`)** | **`14` spec files · `59` tests passed** across 4 viewports (`1440×900`, `1366×640`, `768×1024`, `375×812`) | End-to-end `F1`–`F7` workflows, mocked `SpeechRecognition` & `SAM-01` over-limit guards, role isolation (`Doctor \| Nurse \| Patient` & Home links), `1080×1350` PNG & audit CSV exports, audio teardown races, `>=44px` hit targets, and `0px` overflow / `0` overlaps |
+| **Linux Compose CI ([`linux-compose-smoke.yml`](.github/workflows/linux-compose-smoke.yml))** | Ubuntu `24.04` CI workflow | Clean `docker compose up --build -d` with no `.env`, HTTP `200` on `/` & `/teach-back`, JavaScript MIME checks on `/assets/*.js`, and HTTP `404` on `/assets/missing.woff2` *(separate from Vitest and Playwright runs above)* |
 
 ---
 
-## 6. Local Verification Commands
+## 7. Repository Map (`git ls-files`-Verified)
 
-Run cleanly in order from repository root (verified against [`package.json`](package.json) scripts; see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for full state machine, NLU, and interop schemas):
+- `src/domain/`: [`contracts.ts`](src/domain/contracts.ts), [`machine.ts`](src/domain/machine.ts), [`parser.ts`](src/domain/parser.ts), [`orderDictation.ts`](src/domain/orderDictation.ts), [`patientDoubts.ts`](src/domain/patientDoubts.ts), [`seed.json`](src/domain/seed.json)
+- `src/audio/`: [`analyser.ts`](src/audio/analyser.ts), [`controller.ts`](src/audio/controller.ts), [`earcons.ts`](src/audio/earcons.ts), [`release.ts`](src/audio/release.ts), [`speech.ts`](src/audio/speech.ts), [`wav.ts`](src/audio/wav.ts), [`index.ts`](src/audio/index.ts)
+- `src/storage/`: [`db.ts`](src/storage/db.ts), [`hash.ts`](src/storage/hash.ts), [`receipts.ts`](src/storage/receipts.ts), [`wardCases.ts`](src/storage/wardCases.ts), [`exports.ts`](src/storage/exports.ts), [`index.ts`](src/storage/index.ts)
+- `src/lib/`: [`dischargeCardCanvas.ts`](src/lib/dischargeCardCanvas.ts), [`patientShareLink.ts`](src/lib/patientShareLink.ts), [`repairHints.ts`](src/lib/repairHints.ts), [`scopeInspector.ts`](src/lib/scopeInspector.ts), [`useReveal.ts`](src/lib/useReveal.ts), [`utils.ts`](src/lib/utils.ts)
+- `src/frames/`: `Frame1Home.tsx`–`Frame7Receipt.tsx`, `ClinicalStepper.tsx`, `CustomCardDialog.tsx`, `Dialogs.tsx`, `EvidencePanels.tsx`, `NegationScopeDiagram.tsx`, `NurseMotionPrimitives.tsx`, `PatientDoubtsDrawer.tsx`, `PhirPrintPlate.tsx`, `ShellContinuity.tsx`, `VoiceInstrument.tsx`, `WisprParserSandbox.tsx`
+- `tests/`: `19` Vitest unit suites (`tests/*.test.ts`), [`hinglish-p1.json`](tests/fixtures/hinglish-p1.json), and `14` Playwright Chromium E2E suites (`tests/e2e/*.spec.ts`)
+- `docs/`: [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`PRD.md`](docs/PRD.md), [`DATA_SCHEMA.md`](docs/DATA_SCHEMA.md), [`VOICE_STATE_MACHINE.md`](docs/VOICE_STATE_MACHINE.md), [`HINGLISH_PARSER_SPEC.md`](docs/HINGLISH_PARSER_SPEC.md), [`UI_BLUEPRINT.md`](docs/UI_BLUEPRINT.md), [`ACCEPTANCE_CHECKLIST.md`](docs/ACCEPTANCE_CHECKLIST.md)
 
-```sh
-npm ci
-npm run typecheck
-npm test
-npm run build
-docker compose config
-npx playwright test --reporter=list
-```
+---
 
-Local dev / preview servers:
+## 8. Honest Scope & Clinical Boundaries
 
-```sh
-npm run dev      # Vite dev server
-npm run preview  # Serves compiled dist/ locally
-```
+| Area | Ground-Truth Boundary |
+|---|---|
+| **Non-PHI Sample Data** | All bundled discharge cards (`morning_tablet`, `eye_drop`, `maternity_label`) and Ward Cases are fictional, non-PHI `SYNTHETIC_RECONSTRUCTION` examples. Never enter names, phone numbers, addresses, diagnoses, or real patient prescriptions. |
+| **No Clinical Authority or Accreditation** | The software never generates doses, diagnoses patients, or modifies orders. `NABH AAC.12` (LAMA risk disclosure) and `AHRQ Tool 5 Show-Me` refer to structured UI rehearsal fields only — this prototype is not hospital-accredited or clinically trialed. |
+| **Deterministic Local Scoring vs Live Web Speech** | TypeScript parsing (`parseMedicalTeachBack`, `parseDictatedWardOrder`) and keyless Evaluator presets run 100% locally in the browser with zero API keys. Optional live microphone rehearsal uses the browser's `SpeechRecognition` engine (which may process audio over vendor speech services online) and requires explicit consent on `F3`. |
+| **Shared-Device Storage & Integrity** | Receipts use IndexedDB (`TeachBackDB`) + UTF-16 sorted canonical JSON + SHA-256 (`MAX_CANONICAL_JSON_DEPTH = 64` + `sha256Portable` fallback). On an unauthenticated shared device without login or hardware keys, digests verify local content integrity and human-attested review — not staff cryptographic authentication. |
+| **Physical Hardware Scope** | Audio lock, `>=250 ms` release barrier, `SILENCE_PEAK_RMS_THRESHOLD = 0.004`, and WAV encoding are verified under Vitest and Chromium mocks; noisy physical clinic microphones and native iOS/WhatsApp `.wav` playback require on-device clinical pilot verification. |
