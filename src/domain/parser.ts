@@ -620,9 +620,8 @@ const NUKTA_CONSONANT_MAP: Record<string, string> = {
 
 const BIDI_OVERRIDE_RE = /[\u202a-\u202e\u2066-\u2069]/
 
-const HALF_DOSE_CONFUSABLES = new Set(["आदि", "आदी", "आधि", "आदे", "aadi"])
 const HALF_DOSE_FOLLOWING_UNITS = new Set([
-  "गोली", "गोलियां", "गोलियाँ", "टेबलेट", "दवाई", "दवा", "डोज", "चम्मच",
+  "गोली", "गोलियां", "गोलियाँ", "टेबलेट", "टैबलेट", "दवाई", "दवा", "डोज", "चम्मच",
   "पफ", "बूंद", "बूंदें", "ड्रॉप", "कैप्सूल",
   "tablet", "tablets", "goli", "goliyaan", "goliyan", "pill", "pills",
   "dose", "spoon", "spoons", "puff", "puffs", "drop", "drops", "dawai",
@@ -636,10 +635,10 @@ const HALF_DOSE_FOLLOWING_UNITS = new Set([
  */
 const PHONETIC_SAFETY_EXCLUSIONS = new Set([
   // Numbers & quantities
-  "एक", "दो", "तीन", "चार", "पांच", "छह", "छे", "सात", "आठ", "नौ", "दस",
+  "एक", "दो", "तीन", "चार", "छह", "छे", "सात", "आठ", "नौ", "दस",
   "आधा", "आधी", "पूरी", "पूरा", "चौथाई", "पाव", "दोनों", "सिर्फ",
   // Negators & prohibition verbs
-  "नहीं", "नही", "मत", "न", "ना", "बंद", "बन्द", "मना", "बिना", "बगैर",
+  "नहीं", "नही", "मत", "न", "ना", "बंद", "बन्द", "बद", "बांद", "मना", "बिना", "बगैर",
   "छोड", "रोक", "अवॉइड", "बचना", "टालना", "परहेज",
   // Clinical opposites & temporal/food anchors
   "पहले", "पहला", "पहली", "बाद", "सुबह", "दोपहर", "रात",
@@ -649,7 +648,7 @@ const PHONETIC_SAFETY_EXCLUSIONS = new Set([
   "मैं", "में", "हैं", "है", "से", "को", "के", "का", "की", "तो", "और", "ओर",
   "या", "पर", "लेकिन", "मगर", "अथवा", "एवं", "जी", "हां", "बेटा", "बेटी",
   "ठीक", "समझ", "गया", "गई", "गए", "आया", "आई", "आए", "कौन", "कैसे", "कैसा",
-  "कोई", "कुछ", "क्या", "कब", "कहा", "कही", "बोला", "बोली", "बोले",
+  "कोई", "कुछ", "क्या", "कब", "कहा", "कही", "कहां", "बोला", "बोली", "बोले",
   "होता", "होती", "होते", "पढा", "पढी", "लिए", "अपना", "अपनी", "अपने",
   "मेरा", "मेरी", "मेरे", "तुम", "तुम्हारा", "उनका", "उनकी", "उनके",
   "खाना", "खाने", "पकाना",
@@ -657,12 +656,25 @@ const PHONETIC_SAFETY_EXCLUSIONS = new Set([
   "आदि", "आदी", "आधि", "आदे", "लेवल", "लैवल",
 ])
 
-/** Fold long vowels & sibilants purely inside phonetic keys/compound matchers (never on raw text). */
+/** Count non-combining Devanagari vowels and consonants (excludes matras, virama, nukta, and nasal marks). */
+function countDevanagariBaseLetters(foldedDevanagari: string): number {
+  let count = 0
+  for (let i = 0; i < foldedDevanagari.length; i++) {
+    const code = foldedDevanagari.charCodeAt(i)
+    if ((code >= 0x0904 && code <= 0x0939) || (code >= 0x0958 && code <= 0x0961)) {
+      count += 1
+    }
+  }
+  return count
+}
+
+/** Fold nasal marks (`ं`/`ँ`), long vowels & sibilants purely inside phonetic keys/compound matchers (never on raw text). */
 function foldPhoneticCharsOnly(foldedDevanagari: string): string {
   let out = ""
   for (let i = 0; i < foldedDevanagari.length; i++) {
     const ch = foldedDevanagari[i]
-    if (ch === "\u0940") out += "\u093f"       // ी -> ि
+    if (ch === "\u0902" || ch === "\u0901") continue // ं / ँ
+    else if (ch === "\u0940") out += "\u093f"       // ी -> ि
     else if (ch === "\u0908") out += "\u0907"  // ई -> इ
     else if (ch === "\u0942") out += "\u0941"  // ू -> ु
     else if (ch === "\u090a") out += "\u0909"  // ऊ -> उ
@@ -676,21 +688,47 @@ function foldPhoneticCharsOnly(foldedDevanagari: string): string {
   return out
 }
 
+/** Match Devanagari or Roman half-dose phonetic stems (strip `[ंँ]`, fold `द/ध` & `अ/आ`, `आधा/आधी/आधे` & `aadha/aadhi/aadhe`). */
+function matchesHalfDosePhoneticStem(rawToken: string): boolean {
+  const folded = foldIndicOrthography(rawToken).trim()
+  if (!folded) return false
+
+  if (/^[\u0900-\u097f]+$/.test(folded)) {
+    const devStem = foldPhoneticCharsOnly(folded)
+      .replace(/\u0906/g, "\u0905") // आ -> अ
+      .replace(/\u0927/g, "\u0926") // ध -> द
+    return devStem === "अदा" || devStem === "अदि" || devStem === "अदे"
+  }
+
+  const lower = folded.toLowerCase().replace(/ee$/g, "i")
+  return /^(?:a{1,2}dh?[aei]|a{1,2}ndh[aei])$/.test(lower)
+}
+
 /**
- * Pure algorithmic Indic phonetic key for Devanagari clinical vocabulary tokens (`length >= 3`):
- * NFC + nukta strip + chandrabindu->anusvara + vowel-length folding + sibilant folding.
+ * Pure algorithmic Indic phonetic key for Devanagari clinical vocabulary tokens:
+ * NFC + nukta strip + anusvara/chandrabindu strip + vowel-length folding + sibilant folding.
  * Never folds numbers, negators, or clinical opposites (returns "" on excluded/short/non-Devanagari tokens).
  */
 export function indicPhoneticKey(rawToken: string): string {
   if (typeof rawToken !== "string") return ""
   const folded = foldIndicOrthography(rawToken).trim()
-  if (!folded || folded.length < 3 || !/^[\u0900-\u097f]+$/.test(folded)) {
+  if (!folded || !/^[\u0900-\u097f]+$/.test(folded)) {
+    return ""
+  }
+  if (folded.length < 3 && countDevanagariBaseLetters(folded) < 2) {
     return ""
   }
   if (PHONETIC_SAFETY_EXCLUSIONS.has(folded)) {
     return ""
   }
-  return foldPhoneticCharsOnly(folded)
+  const key = foldPhoneticCharsOnly(folded)
+  if (!key || (key.length < 3 && countDevanagariBaseLetters(key) < 2)) {
+    return ""
+  }
+  if (PHONETIC_SAFETY_EXCLUSIONS.has(key)) {
+    return ""
+  }
+  return key
 }
 
 export type HindiVerbConcept =
@@ -891,7 +929,7 @@ function normalizeText(value: string): string {
   }
 
   // Stage 1: Algorithmic Devanagari phonetic vocabulary lookup (when not exact clinical word)
-  if (PHONETIC_VOCAB_READY && /^[\u0900-\u097f]+$/.test(folded) && folded.length >= 3) {
+  if (PHONETIC_VOCAB_READY && /^[\u0900-\u097f]+$/.test(folded)) {
     const pKey = indicPhoneticKey(folded)
     if (pKey) {
       const target = PHONETIC_VOCAB_MAP.get(pKey)
@@ -965,11 +1003,23 @@ function resolveContextualTokens(tokens: Token[], separators: string[]): void {
       tokens[i].norm = "खाना"
     }
   }
-  // 1. Half-dose confusable guard: आदि/आदी/आधि/आदे/aadi -> आधी ONLY before a dosage unit
+  // 1. Unit-guarded algorithmic half-dose resolver (strips [ंँ], folds द/ध & अ/आ):
+  //    आंधी/आँधी/आंधा/आदि/आदी/अंधी/aandhi/aadi/adhe -> आधी ONLY before a medication unit
   for (let i = 0; i < tokens.length - 1; i++) {
-    if (!HALF_DOSE_CONFUSABLES.has(tokens[i].norm)) continue
+    if (
+      tokens[i].norm === "आधा" ||
+      tokens[i].norm === "आधी" ||
+      tokens[i].norm === "aadha" ||
+      tokens[i].norm === "aadhi" ||
+      tokens[i].norm === "adha"
+    ) {
+      continue
+    }
     if (!isPhraseGlueSeparator(separators[i + 1] ?? "")) continue
-    if (HALF_DOSE_FOLLOWING_UNITS.has(tokens[i + 1].norm)) {
+    if (
+      HALF_DOSE_FOLLOWING_UNITS.has(tokens[i + 1].norm) &&
+      matchesHalfDosePhoneticStem(tokens[i].raw)
+    ) {
       tokens[i].norm = "आधी"
     }
   }
@@ -1471,7 +1521,7 @@ for (const word of [
   ...DAY_SCOPE_SINGLE,
   ...DAILY_FREQ_UNITS,
   "पफ", "इनहेलर", "पंप", "कश", "भाप", "टेबलेट", "लेबल", "पट्टी", "पर्ची", "स्पष्ट",
-  "साफ", "धुंधला", "सिस्टर", "दीदी", "डॉक्टर", "वार्ड", "चम्मच", "कैप्सूल", "नाश्ता", "दवाई",
+  "साफ", "धुंधला", "सिस्टर", "दीदी", "डॉक्टर", "वार्ड", "चम्मच", "कैप्सूल", "नाश्ता", "दवाई", "पांच",
 ]) {
   registerPhoneticVocabWord(word)
 }

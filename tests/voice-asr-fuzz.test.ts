@@ -51,6 +51,9 @@ describe("Stage 1 & Stage 2: Algorithmic Indic phonetic key & Hindi verb morphol
     expect(indicPhoneticKey("गोली")).toBe(indicPhoneticKey("गोलि"))
     expect(indicPhoneticKey("पानी")).toBe(indicPhoneticKey("पानि"))
     expect(indicPhoneticKey("बूँद")).toBe(indicPhoneticKey("बुंद"))
+    expect(indicPhoneticKey("बूंद")).toBe(indicPhoneticKey("बूद"))
+    expect(indicPhoneticKey("पाँच")).toBe(indicPhoneticKey("पाच"))
+    expect(indicPhoneticKey("आँख")).toBe(indicPhoneticKey("आख"))
     expect(indicPhoneticKey("शाम")).toBe(indicPhoneticKey("साम"))
     expect(indicPhoneticKey("स्पष्ट")).toBe(indicPhoneticKey("स्पस्ट"))
     expect(indicPhoneticKey("साफ़")).toBe(indicPhoneticKey("साफ"))
@@ -59,7 +62,7 @@ describe("Stage 1 & Stage 2: Algorithmic Indic phonetic key & Hindi verb morphol
     // Hard safety exclusions NEVER fold phonetically
     const excluded = [
       "एक", "दो", "तीन", "आधी", "पूरी",
-      "नहीं", "मत", "न", "ना", "बंद",
+      "नहीं", "मत", "न", "ना", "बंद", "बन्द", "बांद", "बद",
       "पहले", "बाद", "सुबह", "रात", "खाली", "भरा",
       "आदि", "लेवल", "मैं", "में", "और",
     ]
@@ -695,5 +698,103 @@ describe("Stage 5.2: Strict Unsafe Clinical Mutation Matrix (>= 12 hostile contr
     })
     expect(h14.outcome).toBe("AMBER")
     expect(h14.slots.prohibition_or_redflag.state).not.toBe("MATCH")
+  })
+})
+
+describe("Stage 5.3: Algorithmic Devanagari Nasalization Folding & Unit-Guarded Half-Dose Regression", () => {
+  it("passes Stage A (3/3) for आंधी गोली ... and preserves original half-open UTF-16 offsets", () => {
+    const raw = "आंधी गोली सुबह खाली पेट डबल डोज नहीं लेनी है।"
+    const res = parseMedicalTeachBack({
+      templateId: "morning_tablet",
+      stage: "A",
+      raw,
+      quality: "USABLE",
+    })
+    expect(res.outcome).toBe("READY")
+    expect(res.coreScore).toBe(3)
+    expect(res.slots.dose_qty.state).toBe("MATCH")
+    expect(res.slots.timing_food.state).toBe("MATCH")
+    expect(res.slots.prohibition_or_redflag.state).toBe("MATCH")
+    const halfEv = res.evidence.find(e => e.concept === "half")
+    expect(halfEv).toBeDefined()
+    expect(halfEv!.span).toEqual([0, 4])
+    expect(raw.slice(halfEv!.span[0], halfEv!.span[1])).toBe("आंधी")
+  })
+
+  it("passes Stage A (3/3) for Hinglish aandhi goli ... and resolves algorithmic half-dose stems across units", () => {
+    const resHinglish = parseMedicalTeachBack({
+      templateId: "morning_tablet",
+      stage: "A",
+      raw: "aandhi goli subah khali pet double dose nahi leni hai",
+      quality: "USABLE",
+    })
+    expect(resHinglish.outcome).toBe("READY")
+    expect(resHinglish.coreScore).toBe(3)
+    expect(resHinglish.slots.dose_qty.state).toBe("MATCH")
+
+    const variants = [
+      "आँधी गोली",
+      "आंधा टैबलेट",
+      "आदि tablet",
+      "आदी tablets",
+      "अंधी बूंद",
+      "aandhi drop",
+      "aadi चम्मच",
+      "adhe spoon",
+      "आंधी पफ",
+      "aandhi puff",
+      "अंधी दवा",
+      "adhe dawa",
+    ]
+    for (const phrase of variants) {
+      expect(normalizeIndicUtterance(phrase), `half-dose resolution on "${phrase}"`).toMatch(/^आधी /)
+    }
+  })
+
+  it("resolves dropped-anusvara बूद and आख in eye-drop teach-back cleanly", () => {
+    expect(normalizeIndicUtterance("एक बूद आँख में")).toBe("एक बूंद आंख में")
+    expect(normalizeIndicUtterance("एक बूद आख में")).toBe("एक बूंद आंख में")
+
+    const eyeRaw = "एक बूद आख में सुबह शाम दिन में दो बार डालनी है और पानी से आख नहीं धोना है।"
+    const resEye = parseMedicalTeachBack({
+      templateId: "eye_drop",
+      stage: "A",
+      raw: eyeRaw,
+      quality: "USABLE",
+    })
+    expect(resEye.outcome).toBe("READY")
+    expect(resEye.coreScore).toBe(3)
+    const dropEv = resEye.evidence.find(e => e.concept === "drop")
+    const eyeEv = resEye.evidence.find(e => e.concept === "eye")
+    expect(dropEv).toBeDefined()
+    expect(eyeEv).toBeDefined()
+    expect(eyeRaw.slice(dropEv!.span[0], dropEv!.span[1])).toBe("बूद")
+    expect(eyeRaw.slice(eyeEv!.span[0], eyeEv!.span[1])).toBe("आख")
+  })
+
+  it("enforces negative safety guards: standalone आंधी stays unmatched and बंद never matches बाद", () => {
+    expect(normalizeIndicUtterance("आंधी आ रही है")).toBe("आंधी आ रही है")
+    const resStorm = parseMedicalTeachBack({
+      templateId: "morning_tablet",
+      stage: "A",
+      raw: "आंधी आ रही है",
+      quality: "USABLE",
+    })
+    expect(resStorm.outcome).not.toBe("READY")
+    expect(resStorm.slots.dose_qty.state).not.toBe("MATCH")
+    expect(resStorm.evidence.some(e => e.concept === "half")).toBe(false)
+
+    const resStop = parseMedicalTeachBack({
+      templateId: "maternity_label",
+      stage: "A",
+      raw: "दवा बंद करनी है",
+      quality: "USABLE",
+    })
+    expect(resStop.outcome).not.toBe("READY")
+    expect(resStop.slots.timing_food.state).not.toBe("MATCH")
+    expect(resStop.evidence.some(e => e.concept === "after_food")).toBe(false)
+
+    expect(normalizeIndicUtterance("दवा बंद करनी है")).toContain("बंद")
+    expect(normalizeIndicUtterance("दवा बंद करनी है")).not.toContain("बाद")
   })
 })
