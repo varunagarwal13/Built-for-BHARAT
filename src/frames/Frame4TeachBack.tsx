@@ -12,6 +12,7 @@ export function Frame4TeachBack({
   headingRef,
   state,
   hasLocalVoice,
+  isHomePracticeLink = false,
   liveInterim,
   liveFinals,
   isSubmittingSampleAudio,
@@ -34,6 +35,7 @@ export function Frame4TeachBack({
   headingRef: React.RefObject<HTMLHeadingElement | null>
   state: RehearsalState
   hasLocalVoice: boolean
+  isHomePracticeLink?: boolean
   liveInterim: string
   liveFinals: string
   isSubmittingSampleAudio: boolean
@@ -156,11 +158,18 @@ export function Frame4TeachBack({
             <Button
               type="button"
               variant="ghost"
-              aria-label="Return to Nurse Desk"
+              aria-label={isHomePracticeLink ? "Exit home practice" : "Return to Nurse Desk"}
               onClick={onRequestExit}
               className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#FFFFFF]/90 hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
             >
-              Clinician Exit
+              {isHomePracticeLink ? (
+                <span className="inline-flex items-center gap-2">
+                  <Home className="size-4" aria-hidden="true" />
+                  <span>Home</span>
+                </span>
+              ) : (
+                "Clinician Exit"
+              )}
             </Button>
           ) : (
             <>

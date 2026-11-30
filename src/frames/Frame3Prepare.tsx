@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { AlertCircle, ArrowLeft, LifeBuoy, Play } from "lucide-react"
+import { AlertCircle, ArrowLeft, Home, LifeBuoy, Play } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { cn } from "@/lib/utils"
@@ -159,7 +159,14 @@ export function Frame3Prepare({
                 }}
                 className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#07164D]"
               >
-                {isHomePracticeLink ? "Exit home practice" : "Clinician Exit"}
+                {isHomePracticeLink ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Home className="size-4" aria-hidden="true" />
+                    <span>Home</span>
+                  </span>
+                ) : (
+                  "Clinician Exit"
+                )}
               </Button>
             ) : (
               <NurseMotionButton
@@ -249,7 +256,9 @@ export function Frame3Prepare({
             {/* White Decision Form (24px desktop, 16px mobile) */}
             <div aria-label="Respondent and speech setup" className="surface-decision min-w-0 space-y-6 p-4 min-[960px]:p-6">
               <fieldset className="space-y-2.5">
-                <legend className="text-base font-bold text-[#07164D]">Observed speaker</legend>
+                <legend className="text-base font-bold text-[#07164D]">
+                  {isPatient ? "Who is speaking? · कौन बोल रहा है?" : "Observed speaker"}
+                </legend>
                 <p id="speaker-guidance" className="text-sm text-[#07164D]/85">
                   Choose who will answer both questions.
                 </p>
@@ -394,7 +403,7 @@ export function Frame3Prepare({
                 </Button>
               </div>
 
-              {!isJudge && (
+              {isPatient && (
                 <div className="pt-1">
                   <PatientDoubtsDrawer
                     card={template}

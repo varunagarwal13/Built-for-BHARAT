@@ -219,10 +219,15 @@ test.describe("Patient Home Re-Practice Link & Common Doubts E2E (4 Viewports)",
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await page.addInitScript(attachHomeMockScript())
 
-      // 1. Nurse Desk -> Ward Cases -> Copy Patient Link
+      // 1. Unassigned F2 Patient tab -> 1-click "Open Ward Cases" bridge -> Copy Patient Link
       await page.goto("http://localhost:3000/console")
       await expect(page.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveAttribute("aria-selected", "true")
-      await page.getByRole("button", { name: "Ward Cases (3)", exact: true }).click()
+
+      await page.getByRole("tab", { name: "Patient View", exact: true }).click()
+      await expect(page.getByRole("heading", { name: "No ward case assigned", exact: true })).toBeVisible()
+      const openWardBtn = page.getByRole("button", { name: "Open Ward Cases", exact: true })
+      await expectMinHeight(openWardBtn, `Unassigned Patient Open Ward Cases (${vp.name})`)
+      await openWardBtn.click()
       const wardDlg = page.getByRole("dialog", { name: "Ward Cases (Demo)" })
       await expect(wardDlg).toBeVisible()
       await measureSurface(page, `WardCasesDialog (${vp.name})`, "dialog")
@@ -246,6 +251,7 @@ test.describe("Patient Home Re-Practice Link & Common Doubts E2E (4 Viewports)",
       expect(copiedFromWard).not.toContain("discharge")
 
       await wardDlg.getByRole("button", { name: "Close", exact: true }).click()
+      await expect(page.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveAttribute("aria-selected", "true")
 
       // 2. Open copied link in a clean isolated browser context (no IndexedDB / localStorage)
       const patientContext = await browser.newContext({
@@ -260,11 +266,15 @@ test.describe("Patient Home Re-Practice Link & Common Doubts E2E (4 Viewports)",
       await expect(patientPage.getByRole("heading", { name: "Assigned discharge card", exact: true })).toBeVisible()
       await expect(patientPage.getByText("Home re-practice · Non-PHI card", { exact: true })).toBeVisible()
 
-      // Verify zero staff controls & zero ward-case IDB creation
+      // Verify zero staff controls, Home header button (not Clinician Exit), & zero ward-case IDB creation
       await expect(patientPage.getByRole("button", { name: /Ward Cases/i })).toHaveCount(0)
       await expect(patientPage.getByRole("button", { name: "Evaluator presets", exact: true })).toHaveCount(0)
       await expect(patientPage.getByRole("tab", { name: "Doctor", exact: true })).toHaveCount(0)
+      await expect(patientPage.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveCount(0)
       await expect(patientPage.getByRole("button", { name: "Clinician Exit", exact: true })).toHaveCount(0)
+      const f2HomeExitBtn = patientPage.getByRole("button", { name: "Exit home practice", exact: true })
+      await expectMinHeight(f2HomeExitBtn, `Home-F2 Exit (${vp.name})`)
+      await expect(f2HomeExitBtn).toContainText("Home")
       const wardDbPresent = await patientPage.evaluate(async () => {
         if (!("databases" in indexedDB)) return false
         const dbs = await indexedDB.databases()
@@ -320,7 +330,14 @@ test.describe("Patient Home Re-Practice Link & Common Doubts E2E (4 Viewports)",
       await f2StartBtn.click()
       await expect(patientPage.locator('main[data-frame="F3"]')).toBeVisible()
       await expect(patientPage.getByText("Home re-practice · Non-PHI card", { exact: true })).toBeVisible()
+      await expect(patientPage.getByText("Who is speaking? · कौन बोल रहा है?", { exact: true })).toBeVisible()
+      await expect(patientPage.getByText("Observed speaker", { exact: true })).toHaveCount(0)
       await expect(patientPage.getByRole("button", { name: "Common doubts · सवाल", exact: true })).toBeVisible()
+      await expect(patientPage.getByRole("button", { name: "Clinician Exit", exact: true })).toHaveCount(0)
+      await expectMinHeight(
+        patientPage.getByRole("button", { name: "Exit home practice", exact: true }),
+        `Home-F3 Exit (${vp.name})`
+      )
       const f3StartBtn = patientPage.getByRole("button", { name: "Start practice", exact: true })
       await measureSurface(patientPage, `Home-F3 (${vp.name})`)
 
@@ -329,12 +346,18 @@ test.describe("Patient Home Re-Practice Link & Common Doubts E2E (4 Viewports)",
       await f3StartBtn.click()
 
       await expect(patientPage.locator('main[data-frame="F4"]')).toHaveAttribute("data-voice-state", "a_ready")
+      await expect(patientPage.getByRole("button", { name: "Clinician Exit", exact: true })).toHaveCount(0)
+      const f4HomeExitBtn = patientPage.getByRole("button", { name: "Exit home practice", exact: true })
+      await expectMinHeight(f4HomeExitBtn, `Home-F4 Exit (${vp.name})`)
       await patientPage.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
       await expect(patientPage.getByText("aadhi goli subah khali pet, double dose nahi leni")).toBeVisible()
       await patientPage.getByRole("button", { name: "Jawab poora", exact: true }).click()
       await patientPage.getByRole("button", { name: "Agla sawaal", exact: true }).click()
 
       await expect(patientPage.locator('main[data-frame="F5"]')).toHaveAttribute("data-voice-state", "b_ready")
+      await expect(patientPage.getByRole("button", { name: "Clinician Exit", exact: true })).toHaveCount(0)
+      const f5HomeExitBtn = patientPage.getByRole("button", { name: "Exit home practice", exact: true })
+      await expectMinHeight(f5HomeExitBtn, `Home-F5 Exit (${vp.name})`)
       await patientPage.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
       await expect(patientPage.getByText("abhi nahi loongi, nurse se poochhungi")).toBeVisible()
       await patientPage.getByRole("button", { name: "Jawab poora", exact: true }).click()
@@ -367,27 +390,70 @@ test.describe("Patient Home Re-Practice Link & Common Doubts E2E (4 Viewports)",
       await expect(patientPage.locator('main[data-frame="F3"]')).toBeVisible()
       await expect(patientPage.getByText("Home re-practice · Non-PHI card", { exact: true })).toBeVisible()
 
-      // Exit home practice cleans URL & reload lands on Nurse Desk
+      // Guarded ExitDraftDialog from F4 with active spoken draft -> exits cleanly to Public Home (/)
+      await patientPage.getByRole("radio", { name: "Elder Self", exact: true }).click()
+      await patientPage.getByRole("checkbox", { name: "Allow browser speech for this sample", exact: true }).check()
+      await patientPage.getByRole("button", { name: "Start practice", exact: true }).click()
+      await patientPage.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
+      await expect(patientPage.getByText("aadhi goli subah khali pet, double dose nahi leni")).toBeVisible()
       await patientPage.getByRole("button", { name: "Exit home practice", exact: true }).click()
-      await expect(patientPage.locator('main[data-frame="F2"]')).toBeVisible()
-      await expect(patientPage.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveAttribute("aria-selected", "true")
+      await expect(patientPage.getByRole("alertdialog")).toBeVisible()
+      await patientPage.getByRole("button", { name: "Keep practicing", exact: true }).click()
+      await expect(patientPage.locator('main[data-frame="F4"]')).toBeVisible()
+
+      // Re-open Home -> Discard rehearsal -> cleans URL to "/" (Public Home F1), zero Nurse Desk leak
+      await patientPage.getByRole("button", { name: "Exit home practice", exact: true }).click()
+      await patientPage.getByRole("button", { name: "Discard rehearsal", exact: true }).click()
+      await expect(patientPage.locator('main[data-frame="F1"]')).toBeVisible()
+      await expect(patientPage.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveCount(0)
+      expect(new URL(patientPage.url()).pathname).toBe("/")
       expect(new URL(patientPage.url()).search).toBe("")
       await patientPage.reload()
-      await expect(patientPage.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveAttribute("aria-selected", "true")
+      await expect(patientPage.locator('main[data-frame="F1"]')).toBeVisible()
+      await expect(patientPage.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveCount(0)
 
-      // 5. Invalid links fail closed + Return to Nurse Desk cleans URL
+      // Also confirm Exit home practice directly from F6 cleans URL to "/" (Public Home F1) & reload stays F1
+      await patientPage.goto(copiedFromWard)
+      await patientPage.getByRole("button", { name: "Start teach-back", exact: true }).click()
+      await patientPage.getByRole("radio", { name: "Elder Self", exact: true }).click()
+      await patientPage.getByRole("checkbox", { name: "Allow browser speech for this sample", exact: true }).check()
+      await patientPage.getByRole("button", { name: "Start practice", exact: true }).click()
+      await patientPage.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
+      await expect(patientPage.getByText("aadhi goli subah khali pet, double dose nahi leni")).toBeVisible()
+      await patientPage.getByRole("button", { name: "Jawab poora", exact: true }).click()
+      await patientPage.getByRole("button", { name: "Agla sawaal", exact: true }).click()
+      await patientPage.getByRole("button", { name: "Bolna shuru karein", exact: true }).click()
+      await expect(patientPage.getByText("abhi nahi loongi, nurse se poochhungi")).toBeVisible()
+      await patientPage.getByRole("button", { name: "Jawab poora", exact: true }).click()
+      await patientPage.waitForTimeout(220)
+      await patientPage.getByRole("button", { name: "Prepare reminder", exact: true }).click()
+      await patientPage.getByRole("button", { name: "Continue without clip", exact: true }).click()
+      await patientPage.getByRole("button", { name: "Decline recording", exact: true }).click()
+      await expect(patientPage.locator('main[data-frame="F6"]')).toBeVisible()
+      await patientPage.getByRole("button", { name: "Exit home practice", exact: true }).click()
+      await expect(patientPage.locator('main[data-frame="F1"]')).toBeVisible()
+      await expect(patientPage.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveCount(0)
+      expect(new URL(patientPage.url()).pathname).toBe("/")
+      expect(new URL(patientPage.url()).search).toBe("")
+      await patientPage.reload()
+      await expect(patientPage.locator('main[data-frame="F1"]')).toBeVisible()
+
+      // 5. Invalid links fail closed + Go to Home cleans URL to "/" (Public Home F1)
       await patientPage.goto("http://localhost:3000/console?mode=patient&card=evil")
       await expect(patientPage.getByRole("alert")).toContainText("This patient link is invalid or incomplete")
       await expect(patientPage.getByRole("button", { name: "Start teach-back", exact: true })).toHaveCount(0)
+      await expect(patientPage.getByRole("button", { name: "Clinician Exit", exact: true })).toHaveCount(0)
       await measureSurface(patientPage, `Home-InvalidCard (${vp.name})`)
 
       await patientPage.goto("http://localhost:3000/console?mode=patient&custom=bad")
       await expect(patientPage.getByRole("alert")).toContainText("This patient link is invalid or incomplete")
-      await patientPage
+      const invalidGoHomeBtn = patientPage
         .getByRole("region", { name: "Invalid patient link" })
-        .getByRole("button", { name: "Return to Nurse Desk", exact: true })
-        .click()
-      await expect(patientPage.getByRole("tab", { name: "Nurse Desk", exact: true })).toHaveAttribute("aria-selected", "true")
+        .getByRole("button", { name: "Go to Home", exact: true })
+      await expectMinHeight(invalidGoHomeBtn, `Home-InvalidCard Go to Home (${vp.name})`)
+      await invalidGoHomeBtn.click()
+      await expect(patientPage.locator('main[data-frame="F1"]')).toBeVisible()
+      expect(new URL(patientPage.url()).pathname).toBe("/")
       expect(new URL(patientPage.url()).search).toBe("")
 
       // 6. Custom Hindi Devanagari share link opens cleanly with ZERO localStorage/IndexedDB
@@ -417,8 +483,11 @@ test.describe("Patient Home Re-Practice Link & Common Doubts E2E (4 Viewports)",
 
       await patientContext.close()
 
-      // 7. Complete Nurse F3..F7 on main context -> verify F7 Copy Patient Link
+      // 7. Complete Nurse F3..F7 on main context -> verify F3 Nurse purity + F7 Copy Patient Link
       await page.getByRole("button", { name: "Morning tablet", exact: true }).click()
+      await expect(page.getByText("Observed speaker", { exact: true })).toBeVisible()
+      await expect(page.getByText("Who is speaking? · कौन बोल रहा है?", { exact: true })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Common doubts · सवाल", exact: true })).toHaveCount(0)
       await page.getByRole("radio", { name: "Elder Self", exact: true }).click()
       await page.getByRole("checkbox", { name: "Allow browser speech for this sample", exact: true }).check()
       await page.getByRole("button", { name: "Start practice", exact: true }).click()

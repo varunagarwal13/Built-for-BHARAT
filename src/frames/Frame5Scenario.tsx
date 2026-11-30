@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { ArrowRight, Check, LifeBuoy, Mic, Play, RotateCcw, Square, Volume2, VolumeX } from "lucide-react"
+import { ArrowRight, Check, Home, LifeBuoy, Mic, Play, RotateCcw, Square, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MAX_REPAIR_CYCLES, type RehearsalState } from "../domain/machine"
 import { NurseDetailsDialog, OmitClipDialog } from "./Dialogs"
@@ -12,6 +12,7 @@ export function Frame5Scenario({
   headingRef,
   state,
   hasLocalVoice,
+  isHomePracticeLink = false,
   liveInterim,
   liveFinals,
   isSubmittingSampleAudio,
@@ -44,6 +45,7 @@ export function Frame5Scenario({
   headingRef: React.RefObject<HTMLHeadingElement | null>
   state: RehearsalState
   hasLocalVoice: boolean
+  isHomePracticeLink?: boolean
   liveInterim: string
   liveFinals: string
   isSubmittingSampleAudio: boolean
@@ -141,11 +143,18 @@ export function Frame5Scenario({
           <Button
             type="button"
             variant="ghost"
-            aria-label="Return to Nurse Desk"
+            aria-label={isHomePracticeLink ? "Exit home practice" : "Return to Nurse Desk"}
             onClick={onRequestExit}
             className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#FFFFFF]/90 hover:bg-[#FFFFFF]/15 hover:text-[#FFFFFF]"
           >
-            Clinician Exit
+            {isHomePracticeLink ? (
+              <span className="inline-flex items-center gap-2">
+                <Home className="size-4" aria-hidden="true" />
+                <span>Home</span>
+              </span>
+            ) : (
+              "Clinician Exit"
+            )}
           </Button>
         ) : (
           <Button

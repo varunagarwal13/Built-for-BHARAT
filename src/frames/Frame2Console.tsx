@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Archive, ArrowLeft, ArrowRight, BookOpen, ClipboardList, Download, Droplets, Mic, Pill, Plus, ShieldCheck, Stethoscope, Trash2, Upload } from "lucide-react"
+import { Archive, ArrowLeft, ArrowRight, BookOpen, ClipboardList, Download, Droplets, Home, Mic, Pill, Plus, ShieldCheck, Stethoscope, Trash2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { CaseContext, Locale, Preset, Template, TemplateId, ViewRole } from "../domain/contracts"
 import { SEED } from "../domain/parser"
@@ -378,9 +378,14 @@ export function Frame2Console({
                 }}
                 className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#07164D]"
               >
-                {isHomePracticeLink || invalidPatientLinkMessage
-                  ? "Exit home practice"
-                  : "Clinician Exit"}
+                {isHomePracticeLink || invalidPatientLinkMessage ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Home className="size-4" aria-hidden="true" />
+                    <span>Home</span>
+                  </span>
+                ) : (
+                  "Clinician Exit"
+                )}
               </Button>
             ) : (
               <NurseMotionButton
@@ -478,10 +483,10 @@ export function Frame2Console({
                 </div>
                 <NurseMotionButton
                   type="button"
-                  onClick={() => (onExitHomePractice ? onExitHomePractice() : onSetViewRole("NURSE"))}
+                  onClick={() => (onExitHomePractice ? onExitHomePractice() : onGoHome())}
                   className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
                 >
-                  Return to Nurse Desk
+                  Go to Home
                 </NurseMotionButton>
               </section>
             </div>
@@ -606,13 +611,28 @@ export function Frame2Console({
                 <p className="text-sm font-medium text-[#07164D]/80">
                   Shared ward device: Nurse taps Hand to Patient — or open a Nurse-shared Patient Link on the patient&apos;s own phone.
                 </p>
-                <NurseMotionButton
-                  type="button"
-                  onClick={() => onSetViewRole("NURSE")}
-                  className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
-                >
-                  Return to Nurse Desk
-                </NurseMotionButton>
+                <div className="flex flex-wrap items-center gap-3">
+                  <NurseMotionButton
+                    type="button"
+                    onClick={() => {
+                      setStaffTab("nurse")
+                      setCasesOpen(true)
+                      onSetViewRole("NURSE")
+                    }}
+                    icon={<ClipboardList className="size-4" />}
+                    className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                  >
+                    Open Ward Cases
+                  </NurseMotionButton>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => onSetViewRole("NURSE")}
+                    className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-5 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                  >
+                    Return to Nurse Desk
+                  </Button>
+                </div>
               </section>
             </div>
           )
