@@ -6,6 +6,7 @@ import { NurseDetailsDialog } from "./Dialogs"
 import { HighlightedTranscript } from "./EvidencePanels"
 import { useReportShellFrame } from "./ShellContinuity"
 import { VoiceInstrument } from "./VoiceInstrument"
+import { getStageARepairHint } from "../lib/repairHints"
 
 export function Frame4TeachBack({
   headingRef,
@@ -61,6 +62,10 @@ export function Frame4TeachBack({
   const isJudge = state.mode === "EVALUATOR" || state.originMode === "EVALUATOR"
   const lastTurn = [...state.turns].reverse().find(t => t.input.stage === "A") ?? null
   const lastRepair = state.repairs[state.repairs.length - 1] ?? null
+  const repairHint =
+    state.voiceState === "a_review" && lastTurn && state.acceptedA === null
+      ? getStageARepairHint(lastTurn.result, template)
+      : null
 
   const handleDetailsChange = (open: boolean) => {
     setDetailsOpen(open)
@@ -436,6 +441,29 @@ export function Frame4TeachBack({
                 <div className="mt-4">
                   <HighlightedTranscript raw={lastTurn.input.raw} evidence={lastTurn.result.evidence} />
                 </div>
+                {repairHint && (
+                  <div
+                    data-repair-hint="stage-a"
+                    className="mt-4 space-y-2 border-t border-[#D8E2EF] pt-3"
+                  >
+                    {repairHint.fixLine && (
+                      <p
+                        lang="hi-IN"
+                        className="border-l-4 border-[#DC2626] pl-3 font-semibold text-[#07164D]"
+                      >
+                        {repairHint.fixLine}
+                      </p>
+                    )}
+                    {repairHint.missingLine && (
+                      <p
+                        lang="hi-IN"
+                        className="border-l-4 border-[#D97706] pl-3 font-semibold text-[#07164D]"
+                      >
+                        {repairHint.missingLine}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-4">

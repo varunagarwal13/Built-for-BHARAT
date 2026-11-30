@@ -6,6 +6,7 @@ import { NurseDetailsDialog, OmitClipDialog } from "./Dialogs"
 import { HighlightedTranscript } from "./EvidencePanels"
 import { useReportShellFrame } from "./ShellContinuity"
 import { VoiceInstrument } from "./VoiceInstrument"
+import { getReminderCue, getStageBRepairHint } from "../lib/repairHints"
 
 export function Frame5Scenario({
   headingRef,
@@ -83,6 +84,10 @@ export function Frame5Scenario({
   const isPatient = state.viewRole === "PATIENT"
   const isJudge = state.mode === "EVALUATOR" || state.originMode === "EVALUATOR"
   const lastTurn = [...state.turns].reverse().find(t => t.input.stage === "B") ?? null
+  const repairHint =
+    state.voiceState === "b_review" && lastTurn && state.acceptedB === null
+      ? getStageBRepairHint(lastTurn.result, template)
+      : null
   const combinedLiveFinals = [state.pausedSegments.join(" "), liveFinals].filter(Boolean).join(" ").trim()
   const hasAnyLiveInput = combinedLiveFinals.length > 0 || state.voiceState === "b_listening"
 
@@ -380,6 +385,29 @@ export function Frame5Scenario({
                 <div className="mt-4">
                   <HighlightedTranscript raw={lastTurn.input.raw} evidence={lastTurn.result.evidence} />
                 </div>
+                {repairHint && (
+                  <div
+                    data-repair-hint="stage-b"
+                    className="mt-4 space-y-2 border-t border-[#D8E2EF] pt-3"
+                  >
+                    {repairHint.fixLine && (
+                      <p
+                        lang="hi-IN"
+                        className="border-l-4 border-[#DC2626] pl-3 font-semibold text-[#07164D]"
+                      >
+                        {repairHint.fixLine}
+                      </p>
+                    )}
+                    {repairHint.missingLine && (
+                      <p
+                        lang="hi-IN"
+                        className="border-l-4 border-[#D97706] pl-3 font-semibold text-[#07164D]"
+                      >
+                        {repairHint.missingLine}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {state.acceptedB !== null && state.mode === "EVALUATOR" && (
@@ -469,7 +497,7 @@ export function Frame5Scenario({
           )}
 
           {state.voiceState === "clip_ready" && (
-            <section className="space-y-6">
+            <section className="space-y-4">
               <p lang="hi-IN" className="elder-prompt text-[#FFFFFF]">
                 {template.reminderPrompt}
               </p>
@@ -484,7 +512,14 @@ export function Frame5Scenario({
                   {state.captureError}
                 </div>
               )}
-              <div className="flex flex-wrap items-center gap-4">
+              <p
+                data-reminder-cue="true"
+                lang="hi-IN"
+                className="border-l-4 border-[#FFE066] pl-4 font-semibold text-[#FFE066]"
+              >
+                {getReminderCue(template)}
+              </p>
+              <div className="flex flex-wrap items-center gap-4 pt-1">
                 {state.activeRecorderToken !== null ? (
                   <>
                     <span role="status" className="inline-flex min-h-12 items-center font-bold text-[#FFE066]">
