@@ -66,33 +66,111 @@ const CLINICIAN_ESCALATION_TELL_VERBS = new Set([
   "bataoongi",
   "bataoonga",
   "batayenge",
+  "batana",
   "बताऊंगी",
   "बताऊंगा",
   "बताएंगे",
+  "बताना",
   "dikhaungi",
   "dikhaunga",
   "dikhaoongi",
   "dikhaoonga",
   "dikhayenge",
+  "dikhana",
   "दिखाऊँगी",
   "दिखाऊंगी",
   "दिखाऊँगा",
   "दिखाऊंगा",
   "दिखाएंगे",
+  "दिखाना",
 ])
 const CLINICIAN_BAAT_NOUNS = new Set(["baat", "बात"])
-const CLINICIAN_CALL_NOUNS = new Set(["phone", "फोन", "call"])
+const CLINICIAN_CALL_NOUNS = new Set(["phone", "फोन", "call", "कॉल", "काल"])
 const CLINICIAN_KAR_VERBS = new Set([
   "karungi",
   "karunga",
   "karoongi",
   "karoonga",
   "karenge",
+  "karna",
+  "karni",
+  "karne",
+  "karen",
+  "kariye",
+  "karo",
+  "karwana",
+  "karwani",
+  "karwane",
   "करूंगी",
   "करूंगा",
   "करेंगे",
+  "करना",
+  "करनी",
+  "करने",
+  "करें",
+  "करिए",
+  "करिये",
+  "करो",
+  "करवाना",
+  "करवानी",
+  "करवाने",
+  "करवाएं",
+  "करवाऊंगा",
 ])
 const CLINICIAN_ESCALATION_FILLER = new Set([...CLINICIAN_BAAT_NOUNS, ...CLINICIAN_CALL_NOUNS])
+
+const CONDITIONAL_MARKERS = new Set(["अगर", "यदि", "agar", "yadi", "if"])
+const CONDITIONAL_PIVOTS = new Set(["तो", "toh", "to"])
+const CONDITION_STATE_VERBS = new Set([
+  "ho", "hoga", "hogi", "honge", "hai", "hain",
+  "aaye", "aye", "aayen", "ayen", "dikhe", "dikhai", "padha", "padh", "mile",
+  "lage", "lag", "rahe", "rahi", "raha", "kare", "karen", "karo", "jaaye", "jaye",
+  "samajh", "bhool", "bhule", "chhoot", "chhute", "miss", "kam", "jyada", "zyada",
+  "हो", "होगा", "होगी", "होंगे", "होता", "होती", "होते", "है", "हैं", "हुआ", "हुई", "हुए",
+  "आए", "आएं", "आयें", "आये", "दिखे", "दिख", "पढा", "पढ", "पढी", "मिले", "लगे", "लग",
+  "रहे", "रही", "रहा", "जाए", "जाएं", "जाये", "पाए", "पाऊं", "पाएं", "किया", "की", "करें",
+  "समझ", "भूल", "भूले", "छूट", "छूटे", "खाया", "खाई", "पी", "लिया", "ली",
+])
+const CONDITION_CLARITY_TOKENS = new Set([
+  "कुछ", "कोई", "समझ", "आए", "आएं", "आयें", "आये", "लगे", "दिक्कत", "परेशानी",
+  "स्पष्ट", "जाए", "जाये", "कन्फ्यूजन",
+  "kuch", "koi", "samajh", "aaye", "aye", "aayen", "lage", "dikkat", "pareshaani",
+  "pareshani", "spasht", "jaaye", "jaye",
+])
+const ENGLISH_INFINITIVE_AFTER_TO = new Set([
+  "ask", "confirm", "check", "read", "take", "eat", "put", "instill", "rinse", "wash",
+  "wait", "hold", "stop", "skip", "avoid", "call", "talk", "consult", "contact",
+  "tell", "show", "nurse", "doctor", "ward", "bed", "sleep", "the", "a", "an",
+  "me", "us", "her", "him", "do",
+])
+const BIOMARKER_WORDS = new Set([
+  "sugar", "blood", "bp", "glucose", "oxygen", "spo2", "hb", "hemoglobin",
+  "thyroid", "cholesterol", "creatinine", "pulse", "pressure",
+  "शुगर", "शक्कर", "मधुमेह", "ब्लड", "खून", "बीपी", "रक्तचाप", "ग्लूकोज",
+  "ऑक्सीजन", "थायरॉइड", "हीमोग्लोबिन", "कोलेस्ट्रॉल", "क्रिएटिनिन", "पल्स",
+  "प्रेशर", "वजन", "गैस", "नमक",
+])
+const BIOMARKER_LEVEL_QUALIFIERS = new Set([
+  "high", "low", "normal", "कम", "ज्यादा", "ऊपर", "नीचे", "हाई", "लो",
+  "नॉर्मल", "नारमल", "बढ", "बढा", "बढी", "बढे", "घट", "घटा", "घटी", "गिर", "गिरा", "गिरे",
+])
+const LABEL_CHECK_VERBS = new Set([
+  "पढना", "पढकर", "देखना", "देखकर", "मिलाना", "मिलाकर", "जांचना",
+  "padhna", "padhkar", "dekhna", "dekhkar", "milana",
+])
+const OBLIGATION_MODALS = new Set([
+  "है", "हैं", "चाहिए", "पडेगा", "पडेगी", "पडता", "पडती", "होगा", "होगी",
+  "hai", "hain", "chahiye", "chaahiye", "padega", "padegi", "hoga", "hogi",
+])
+const OBLIGATION_MED_CONTEXT_WORDS = new Set([
+  "गोली", "गोलियां", "टेबलेट", "कैप्सूल", "बूंद", "बूंदें", "ड्रॉप", "चम्मच", "पट्टी", "दवाई", "दवा",
+  "डोज", "डबल", "डोगुनी", "दुगनी", "अभी", "सुबह", "दोपहर", "शाम", "रात",
+  "बाद", "पहले", "पेट", "खाली", "नहीं", "मत", "मना", "न", "ना",
+  "goli", "goliyaan", "goliyan", "tablet", "tablets", "capsule", "capsules",
+  "boond", "boondein", "drop", "drops", "chammach", "spoon", "patti", "strip",
+  "dawai", "medicine", "dose", "double", "abhi", "now", "subah", "dopahar",
+  "shaam", "raat", "baad", "pehle", "pet", "khali", "nahi", "mat", "mana", "na",
+])
 
 const OVERDOSE_PHRASES: readonly (readonly string[])[] = [
   ["dono", "ek", "saath"],
@@ -119,10 +197,12 @@ const EXCESS_DAILY_COUNTS = new Set([
 ])
 
 const RUK_JAUNGA_FIRST_TOKS = new Set(["ruk", "रुक"])
-const RUK_JAUNGA_SECOND_TOKS = new Set(["jaunga", "जाऊंगा"])
+const RUK_JAUNGA_SECOND_TOKS = new Set([
+  "jaunga", "जाऊंगा", "jana", "जाना", "jao", "जाओ", "jayen", "जाएं", "जायें",
+])
 
 const CANONICAL_TOKEN_MAP: Record<string, string> = {
-  // Layer 1 Hinglish spelling canonicalization
+  // Layer 1 Hinglish spelling & action-verb canonicalization
   nahin: "nahi",
   nai: "nahi",
   nhi: "nahi",
@@ -140,6 +220,10 @@ const CANONICAL_TOKEN_MAP: Record<string, string> = {
   lungi: "lunga",
   loonga: "lunga",
   lenge: "lunga",
+  lene: "lena",
+  len: "lena",
+  lein: "lena",
+  lijiye: "lena",
   karungi: "karunga",
   karoongi: "karunga",
   karoonga: "karunga",
@@ -153,19 +237,51 @@ const CANONICAL_TOKEN_MAP: Record<string, string> = {
   puchunga: "poochunga",
   poochhenge: "poochunga",
   puchhenge: "poochunga",
+  poochna: "poochhna",
+  poochhni: "poochhna",
+  poochni: "poochhna",
+  puchna: "poochhna",
+  puchni: "poochhna",
+  poochhne: "poochhna",
+  poochne: "poochhna",
+  poochhein: "poochhna",
+  poochein: "poochhna",
+  poochhiye: "poochhna",
+  poochiye: "poochhna",
+  poochho: "poochhna",
+  poocho: "poochhna",
   dhoongi: "dhoonga",
   dhoungi: "dhoonga",
   dhounga: "dhoonga",
   dhoyenge: "dhoonga",
   dhoenge: "dhoonga",
+  dhoni: "dhona",
+  dhone: "dhona",
+  dhoen: "dhona",
+  dhoyen: "dhona",
+  dhoiye: "dhona",
   rokungi: "rokunga",
   rokoongi: "rokunga",
   rokoonga: "rokunga",
   rokenge: "rokunga",
+  rokni: "rokna",
+  rokne: "rokna",
+  roken: "rokna",
+  rokein: "rokna",
+  rokiye: "rokna",
+  chhodni: "chhodna",
+  chhodne: "chhodna",
+  chodna: "chhodna",
+  chodni: "chhodna",
   rukungi: "rukunga",
   rukoongi: "rukunga",
   rukoonga: "rukunga",
   rukenge: "rukunga",
+  rukni: "rukna",
+  rukne: "rukna",
+  ruken: "rukna",
+  rukein: "rukna",
+  rukiye: "rukna",
   jaungi: "jaunga",
   jaaungi: "jaunga",
   jaaunga: "jaunga",
@@ -174,46 +290,200 @@ const CANONICAL_TOKEN_MAP: Record<string, string> = {
   daalunga: "dalunga",
   dalungi: "dalunga",
   daalenge: "dalunga",
+  dalna: "daalna",
+  daalni: "daalna",
+  dalni: "daalna",
+  daalne: "daalna",
+  dalne: "daalna",
+  daalen: "daalna",
+  dalen: "daalna",
+  daalein: "daalna",
+  daaliye: "daalna",
+  daliye: "daalna",
   bataungi: "bataunga",
   bataoongi: "bataunga",
   bataoonga: "bataunga",
   batayenge: "bataunga",
+  batani: "batana",
+  batane: "batana",
+  bataen: "batana",
+  bataein: "batana",
+  bataye: "batana",
+  batayen: "batana",
+  bataiye: "batana",
+  batao: "batana",
   dikhaungi: "dikhaunga",
   dikhaoongi: "dikhaunga",
   dikhaoonga: "dikhaunga",
   dikhayenge: "dikhaunga",
+  dikhani: "dikhana",
+  dikhane: "dikhana",
+  dikhaen: "dikhana",
+  dikhaein: "dikhana",
+  dikhaye: "dikhana",
+  dikhayen: "dikhana",
+  dikhaiye: "dikhana",
+  dikhao: "dikhana",
   khaaungi: "khaunga",
   khaungi: "khaunga",
   khaaunga: "khaunga",
   khaenge: "khaunga",
   khayenge: "khaunga",
+  khaani: "khani",
+  khaen: "khani",
+  khayen: "khani",
+  khaein: "khani",
+  khaiye: "khani",
+  khao: "khani",
 
-  // Layer 2 Whitelisted Devanagari gender/plural verb parity (post chandrabindu -> anusvara fold)
+  // Layer 2 Whitelisted Devanagari gender/plural/infinitive verb parity & clinical loanwords
+  // (post foldIndicOrthography nukta & chandrabindu -> anusvara normalization)
   "नही": "नहीं",
   "लूंगी": "लूंगा",
   "लेंगे": "लूंगा",
+  "लेने": "लेना",
+  "लें": "लेना",
+  "लीजिए": "लेना",
+  "लीजिये": "लेना",
   "करूंगी": "करूंगा",
   "करेंगे": "करूंगा",
+  "करवाऊंगी": "करवाऊंगा",
+  "करवाएंगे": "करवाऊंगा",
+  "करवानी": "करवाना",
+  "करवाने": "करवाना",
+  "करवाएं": "करवाना",
   "धोऊंगी": "धोऊंगा",
   "धोएंगे": "धोऊंगा",
   "धोयेंगे": "धोऊंगा",
+  "धोनी": "धोना",
+  "धोने": "धोना",
+  "धोएं": "धोना",
+  "धोयें": "धोना",
+  "धोइए": "धोना",
+  "धोइये": "धोना",
+  "धुलना": "धोना",
   "रोकूंगी": "रोकूंगा",
   "रोकेंगे": "रोकूंगा",
+  "रोकनी": "रोकना",
+  "रोकने": "रोकना",
+  "रोकें": "रोकना",
+  "रोकिए": "रोकना",
+  "रोकिये": "रोकना",
+  "छोडनी": "छोडना",
+  "छोडने": "छोडना",
+  "छोडें": "छोडना",
   "पूछूंगी": "पूछूंगा",
   "पूछेंगे": "पूछूंगा",
+  "पूछनी": "पूछना",
+  "पूछने": "पूछना",
+  "पूछें": "पूछना",
+  "पूछिए": "पूछना",
+  "पूछिये": "पूछना",
+  "पूछो": "पूछना",
   "रुकूंगी": "रुकूंगा",
   "रुकेंगे": "रुकूंगा",
+  "रुकनी": "रुकना",
+  "रुकने": "रुकना",
+  "रुकें": "रुकना",
+  "रुकिए": "रुकना",
+  "रुकिये": "रुकना",
   "जाऊंगी": "जाऊंगा",
   "जाएंगे": "जाऊंगा",
   "जायेंगे": "जाऊंगा",
   "डालूंगी": "डालूंगा",
   "डालेंगे": "डालूंगा",
+  "डालनी": "डालना",
+  "डालने": "डालना",
+  "डालें": "डालना",
+  "डालिए": "डालना",
+  "डालिये": "डालना",
+  "डालता": "डालना",
+  "डालती": "डालना",
+  "डालते": "डालना",
+  "टपकाना": "डालना",
+  "टपकानी": "डालना",
+  "टपकाएं": "डालना",
   "बताऊंगी": "बताऊंगा",
   "बताएंगे": "बताऊंगा",
+  "बतानी": "बताना",
+  "बताने": "बताना",
+  "बताएं": "बताना",
+  "बतायें": "बताना",
+  "बताइए": "बताना",
+  "बताइये": "बताना",
+  "बताओ": "बताना",
   "दिखाऊंगी": "दिखाऊंगा",
   "दिखाएंगे": "दिखाऊंगा",
+  "दिखानी": "दिखाना",
+  "दिखाने": "दिखाना",
+  "दिखाएं": "दिखाना",
+  "दिखायें": "दिखाना",
+  "दिखाइए": "दिखाना",
+  "दिखाइये": "दिखाना",
+  "दिखाओ": "दिखाना",
   "खाऊंगी": "खाऊंगा",
   "खाएंगे": "खाऊंगा",
+  "खाएं": "खानी",
+  "खायें": "खानी",
+  "खाइए": "खानी",
+  "खाइये": "खानी",
+  "खाओ": "खानी",
+  "पढनी": "पढना",
+  "पढने": "पढना",
+  "पढें": "पढना",
+  "पढिए": "पढना",
+  "पढिये": "पढना",
+  "देखनी": "देखना",
+  "देखने": "देखना",
+  "देखें": "देखना",
+  "देखिए": "देखना",
+  "देखिये": "देखना",
+  "मिलानी": "मिलाना",
+  "मिलाने": "मिलाना",
+  "मिलाएं": "मिलाना",
+  // Layer 3 hi-IN Web Speech phonetic clinical loanwords
+  "डवल": "डबल",
+  "दबल": "डबल",
+  "डोस": "डोज",
+  "दोस": "डोज",
+  "डोजेस": "डोज",
+  "टेवलेट": "टेबलेट",
+  "टैबलेट": "टेबलेट",
+  "टेबलेट्स": "टेबलेट",
+  "टैबलेट्स": "टेबलेट",
+  "टेब्लैट": "टेबलेट",
+  "टैब्लैट": "टेबलेट",
+  "टेबलैट": "टेबलेट",
+  "टेबलेटें": "टेबलेट",
+  "टैबलेटें": "टेबलेट",
+  "गोलीयां": "गोलियां",
+  "कंफर्म": "कन्फर्म",
+  "कनफर्म": "कन्फर्म",
+  "कॉन्फर्म": "कन्फर्म",
+  "कन्फर्मड": "कन्फर्म",
+  "चैक": "चेक",
+  "पर्चा": "पर्ची",
+  "परची": "पर्ची",
+  "परचा": "पर्ची",
+  "पर्चे": "पर्ची",
+  "ड्रॉप्स": "ड्रॉप",
+  "ड्राप": "ड्रॉप",
+  "ड्राप्स": "ड्रॉप",
+  "ड्रोप": "ड्रॉप",
+  "ड्रोप्स": "ड्रॉप",
+  "आइड्रॉप": "ड्रॉप",
+  "आईड्रॉप": "ड्रॉप",
+  "आइड्रॉप्स": "ड्रॉप",
+  "आईड्रॉप्स": "ड्रॉप",
+  "कैपसूल": "कैप्सूल",
+  "केप्सूल": "कैप्सूल",
+  "केपसूल": "कैप्सूल",
+  "इन्हेलर": "इनहेलर",
+  "पफ्स": "पफ",
+  "दवाइयां": "दवाई",
+  "दवाईयां": "दवाई",
+  "दवाएं": "दवाई",
+  "दवायें": "दवाई",
 }
 
 const DAY_SCOPE_SINGLE = new Set([
@@ -276,10 +546,13 @@ const LOCATIVE_BEFORE_PAR = new Set([
   "time",
   "is",
   "us",
+  "parchi",
+  "parcha",
   "घर",
   "कार्ड",
   "लेबल",
   "पट्टी",
+  "पर्ची",
   "समय",
 ])
 
@@ -291,14 +564,18 @@ const HARMLESS_WORDS = new Set([
   "मैं", "हम", "आप", "मुझे", "मेरा", "मेरी", "मेरे", "अपना", "अपनी", "अपने",
   "यह", "ये", "इस", "उस", "उसकी", "उसके", "उसका",
   "hai", "hain", "ho", "hoga", "hogi", "honge", "tha", "thi", "the", "sab", "ab",
-  "कर", "करो", "करें", "करेंगे", "करना", "करूँगी", "करूंगा", "रखूँगी", "रखना", "रहना",
-  "kar", "karo", "karenge", "karna", "karungi", "karunga", "rakhungi", "rakhna", "rahna", "raha", "rahi",
+  "hoti", "hote", "hone", "chahiye", "chaahiye", "padega", "padegi", "rahe", "dijiye",
+  "चाहिए", "पडेगा", "पडेगी", "पडता", "पडती", "होती", "होते", "होने", "रहें", "रखें", "दीजिए",
+  "कर", "करो", "करें", "करेंगे", "करना", "करनी", "करने", "करिए", "करिये", "करवाना", "करवानी",
+  "करूँगी", "करूंगा", "रखूँगी", "रखना", "रखनी", "रहना",
+  "kar", "karo", "karenge", "karna", "karni", "karne", "karen", "kariye", "karwana",
+  "karungi", "karunga", "rakhungi", "rakhna", "rakhni", "rahna", "raha", "rahi",
   "toh", "to", "hi", "bhi", "bilkul", "zaroor", "zarur", "sabhi",
-  "है", "हैं", "हो", "होगा", "होगी", "था", "थी", "थे", "सब", "अब", "तो", "ही", "भी", "बिल्कुल", "ज़रूर", "जरूर",
+  "है", "हैं", "हो", "होगा", "होगी", "होंगे", "था", "थी", "थे", "सब", "अब", "तो", "ही", "भी", "बिल्कुल", "ज़रूर", "जरूर",
   "ghar", "dawa", "dawai", "dava", "davai", "medicine", "दवा", "दवाई", "घर",
   "a", "an", "in", "at", "on", "of", "with", "for", "by", "from", "will", "shall", "would",
   "should", "can", "could", "am", "are", "i", "my", "this", "that", "it", "then", "please",
-  "sirf", "just", "only",
+  "sirf", "just", "only", "hi", "dena", "deni", "dein",
 ])
 
 const QUESTION_WORDS = new Set([
@@ -399,13 +676,127 @@ const TOKEN_RE =
  * Normalize an Indian/Hinglish clinical transcript into its canonical comparison form
  * while keeping the original raw string untouched for display, spans, and receipts.
  */
+function hasBiomarkerContextForLevel(
+  norms: string[],
+  separators: string[],
+  idx: number
+): boolean {
+  for (let j = idx - 1; j >= Math.max(0, idx - 5); j--) {
+    if (hasSentencePunctuation(separators[j + 1] ?? "") || hasClauseComma(separators[j + 1] ?? "")) {
+      break
+    }
+    const n = norms[j]
+    if (BIOMARKER_WORDS.has(n)) return true
+    if (
+      CONDITIONAL_PIVOTS.has(n) ||
+      CONDITIONAL_MARKERS.has(n) ||
+      n === "और" ||
+      n === "aur" ||
+      n === "या" ||
+      n === "ya"
+    ) {
+      break
+    }
+  }
+  for (let j = idx + 1; j <= Math.min(norms.length - 1, idx + 2); j++) {
+    if (hasSentencePunctuation(separators[j] ?? "") || hasClauseComma(separators[j] ?? "")) {
+      break
+    }
+    const n = norms[j]
+    if (BIOMARKER_WORDS.has(n) || BIOMARKER_LEVEL_QUALIFIERS.has(n)) return true
+  }
+  return false
+}
+
+function resolveBiomarkerSafeLevelInTokens(tokens: Token[], separators: string[]): void {
+  const norms = tokens.map(t => t.norm)
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i].norm === "लेवल" && !hasBiomarkerContextForLevel(norms, separators, i)) {
+      tokens[i].norm = "लेबल"
+    }
+  }
+}
+
+function isObligationKhanaTakeVerb(
+  tokens: Token[],
+  separators: string[],
+  idx: number,
+  endBound: number
+): boolean {
+  const norm = tokens[idx]?.norm
+  if (norm !== "खाना" && norm !== "khana") return false
+  if (idx > 0 && (tokens[idx - 1].norm === "खाना" || tokens[idx - 1].norm === "khana")) {
+    return false
+  }
+
+  let modalIdx = idx + 1
+  if (
+    modalIdx <= endBound &&
+    isPhraseGlueSeparator(separators[modalIdx] ?? " ") &&
+    (tokens[modalIdx].norm === "ही" || tokens[modalIdx].norm === "hi")
+  ) {
+    modalIdx += 1
+  }
+  if (modalIdx > endBound || !isPhraseGlueSeparator(separators[modalIdx] ?? " ")) {
+    return false
+  }
+  const modalNorm = tokens[modalIdx].norm
+  if (!OBLIGATION_MODALS.has(modalNorm)) return false
+
+  const isStrongObligation =
+    modalNorm !== "है" && modalNorm !== "हैं" && modalNorm !== "hai" && modalNorm !== "hain"
+  if (isStrongObligation) return true
+
+  for (let j = idx - 1; j >= Math.max(0, idx - 8); j--) {
+    if (hasSentencePunctuation(separators[j + 1] ?? "") || hasClauseComma(separators[j + 1] ?? "")) {
+      break
+    }
+    if (OBLIGATION_MED_CONTEXT_WORDS.has(tokens[j].norm)) return true
+  }
+  return false
+}
+
+/**
+ * Normalize an Indian/Hinglish clinical transcript into its canonical comparison form
+ * while keeping the original raw string untouched for display, spans, and receipts.
+ */
 export function normalizeIndicUtterance(raw: string): string {
   if (typeof raw !== "string") {
     throw new TypeError("normalizeIndicUtterance raw input must be a string")
   }
   const folded = foldIndicOrthography(raw).replace(/\s+/g, " ").trim()
   if (!folded) return ""
-  return folded.replace(TOKEN_RE, tok => normalizeText(tok))
+  const matches: Array<{ start: number; end: number; norm: string }> = []
+  TOKEN_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = TOKEN_RE.exec(folded)) !== null) {
+    matches.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      norm: normalizeText(match[0]),
+    })
+  }
+  if (matches.length === 0) return folded
+
+  const norms = matches.map(m => m.norm)
+  const seps: string[] = new Array(matches.length + 1)
+  seps[0] = folded.slice(0, matches[0].start)
+  for (let i = 1; i < matches.length; i++) {
+    seps[i] = folded.slice(matches[i - 1].end, matches[i].start)
+  }
+  seps[matches.length] = folded.slice(matches[matches.length - 1].end)
+
+  for (let i = 0; i < matches.length; i++) {
+    if (matches[i].norm === "लेवल" && !hasBiomarkerContextForLevel(norms, seps, i)) {
+      matches[i].norm = "लेबल"
+    }
+  }
+
+  let out = seps[0]
+  for (let i = 0; i < matches.length; i++) {
+    out += matches[i].norm + seps[i + 1]
+  }
+  return out
 }
 
 function tokenize(raw: string): { tokens: Token[]; separators: string[] } {
@@ -437,6 +828,7 @@ function tokenize(raw: string): { tokens: Token[]; separators: string[] } {
     lastEnd = end
   }
   separators.push(pendingSep + raw.slice(lastEnd))
+  resolveBiomarkerSafeLevelInTokens(tokens, separators)
   return { tokens, separators }
 }
 
@@ -599,6 +991,84 @@ for (const lex of VALIDATED_SEED.lexicon) {
     const list = PHRASE_INDEX.get(first) ?? []
     const isTappe = lex.id === "drop" && toks.length === 1 && (toks[0] === "tappe" || toks[0] === "टप्पे")
     list.push({ lexemeId: lex.id, tokens: toks, isTappe })
+    PHRASE_INDEX.set(first, list)
+  }
+}
+for (const list of PHRASE_INDEX.values()) {
+  list.sort((a, b) => b.tokens.length - a.tokens.length)
+}
+
+const SUPPLEMENTAL_PHRASES: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["after_food", [
+    "खाना खाने के बाद", "खान के बाद", "khana khane ke baad", "khana khane ke bad", "khane ke bad",
+    "खाना खाकर", "खाना खाके", "khana khake", "khana khakar",
+    "नाश्ते के बाद", "नाश्ता करने के बाद", "नाश्ता के बाद", "नाश्ता करके",
+  ]],
+  ["before_food", [
+    "नाश्ते से पहले", "नाश्ता से पहले", "बिना खाए पिए", "बिना खाना खाए", "बिना नाश्ते के",
+  ]],
+  ["unclear_label", [
+    "लेबल साफ न", "लेबल साफ ना", "लेबल स्पष्ट नहीं", "लेबल स्पष्ट न", "लेबल स्पष्ट ना",
+    "नाम साफ नहीं", "नाम साफ न", "नाम साफ ना", "नाम स्पष्ट नहीं", "नाम स्पष्ट न", "नाम स्पष्ट ना",
+    "पर्ची साफ नहीं", "पर्ची साफ न", "पर्ची साफ ना", "पर्ची स्पष्ट नहीं", "पर्ची स्पष्ट न",
+    "पट्टी साफ नहीं", "पट्टी साफ न", "पट्टी साफ ना", "पट्टी स्पष्ट नहीं", "पट्टी स्पष्ट न",
+    "साफ नहीं दिख रहा", "साफ दिख नहीं रहा", "साफ न दिख रहा", "साफ न दिखे", "साफ नहीं दिखे",
+    "साफ न हो", "साफ नहीं हो", "लेबल न दिखे", "नाम न दिखे", "पट्टी न दिखे", "पर्ची न दिखे",
+    "लेबल पढ़ा न जाए", "पढ़ा न जाए", "पढ़ी न जाए", "पढ़ा नहीं जाए", "पढ़ी नहीं जाए", "पढ़ा न जा रहा",
+    "पढ़ न पाऊं", "पढ़ न पाएं", "पढ़ न पा रही", "पढ़ न पा रहा", "पढ़ नहीं पाऊं",
+    "दिख न रहा", "दिख न रही", "न दिखे",
+    "लेबल धुंधला", "नाम धुंधला", "लेबल मिटा", "नाम मिट गया",
+    "बिना नाम", "बिना लेबल", "बिना पहचान",
+    "label saaf na", "naam saaf nahi", "naam saaf na", "label na dikhe", "label padha na jaye",
+    "bina naam", "bina label", "bina pehchaan",
+    "label unclear", "unclear label",
+  ]],
+  ["label", ["पर्ची", "parchi"]],
+  ["tablet", ["टेबलेट"]],
+  ["drop", ["ड्रॉप"]],
+  ["extra_dose", ["एक्स्ट्रा डोज", "ज्यादा डोज", "ज़्यादा डोज"]],
+  ["forbidden", ["avoid", "अवॉइड", "बचना", "टालना", "परहेज", "परहेज करना"]],
+  ["confirm", [
+    "कन्फर्म", "कन्फर्म करना", "कन्फर्म करनी", "कन्फर्म करें", "कन्फर्म करूंगा", "कन्फर्म करूंगी",
+    "कन्फर्म करेंगे", "कन्फर्म करवाएं", "कन्फर्म कराएं",
+    "चेक", "चेक करना", "चेक करनी", "चेक करें", "चेक करूंगा", "चेक करूंगी", "चेक करेंगे",
+    "चेक कराना", "चेक करानी", "चेक करवाना", "चेक करवानी", "चेक करवाएं",
+    "पक्का", "पक्का करनी", "पक्का करने", "पक्का करें", "पक्का करिए",
+    "confirm karna", "confirm karni", "confirm karen", "confirm karunga",
+    "check", "check karna", "check karni", "check karen", "check karunga",
+    "pakka", "pakka karni", "pakka karen",
+  ]],
+  ["hold", [
+    "बंद करना", "बंद करनी", "बंद करें", "बंद कर देना", "बंद कर देनी", "बंद रखना", "बंद रखनी", "बंद रखें",
+    "band karna", "band karni", "band karen", "band kar dena", "band rakhna",
+    "छोड़ना", "छोड़नी", "छोड़ देना", "छोड़ देनी", "छोड़ दें", "छोड़ दे",
+    "chhodna", "chhodni", "chhod dena", "chhod deni",
+  ]],
+  ["wait", [
+    "इंतजार करना", "इंतजार करनी", "इंतजार करें", "इंतजार करूंगा",
+    "intezar karna", "intezar karni", "intezar karen",
+    "रुक जाना", "रुक जानी", "रुक जाएं", "रुक जाओ",
+    "ruk jana", "ruk jao", "ruk jayen",
+  ]],
+  ["take", [
+    "खानी", "khani",
+    "ले लेना", "ले लेनी", "ले लें", "ले लूंगा", "ले लेंगे",
+    "le lena", "le leni", "le len", "le lungi", "le lunga",
+    "खा लेना", "खा लेनी", "खा लें", "खा लूंगा",
+    "kha lena", "kha leni", "kha len",
+  ]],
+]
+
+for (const [lexemeId, forms] of SUPPLEMENTAL_PHRASES) {
+  for (const form of forms) {
+    const toks = splitPhraseTokens(form)
+    if (toks.length === 0) continue
+    const dedupeKey = `${lexemeId}\u0000${toks.join("\u0000")}`
+    if (SEEN_INDEX_ENTRIES.has(dedupeKey)) continue
+    SEEN_INDEX_ENTRIES.add(dedupeKey)
+    const first = toks[0]
+    const list = PHRASE_INDEX.get(first) ?? []
+    list.push({ lexemeId, tokens: toks, isTappe: false })
     PHRASE_INDEX.set(first, list)
   }
 }
@@ -771,6 +1241,13 @@ function matchTokens(
       chosen = { id: compFreq.id, len: compFreq.len }
     }
 
+    if (
+      (!chosen || chosen.len === 1) &&
+      isObligationKhanaTakeVerb(tokens, separators, i, tokens.length - 1)
+    ) {
+      chosen = { id: "take", len: 1 }
+    }
+
     if (chosen) {
       const m: LexMatch = {
         id: chosen.id,
@@ -809,6 +1286,108 @@ interface Clause {
   hasThirdParty: boolean
   unknownMaterialTokens: Token[]
   ambiguousPar: boolean
+  isCondition?: boolean
+}
+
+function isConditionalPivotAt(
+  tokens: Token[],
+  separators: string[],
+  curStart: number,
+  t: number,
+  leftIsConditionStarter: boolean,
+  tokenToMatch: (LexMatch | null)[] | null,
+  isCustom = false
+): boolean {
+  const pivotNorm = tokens[t]?.norm
+  if (!CONDITIONAL_PIVOTS.has(pivotNorm)) return false
+  if (t <= curStart || t >= tokens.length - 1) return false
+
+  if (pivotNorm === "to") {
+    if (ENGLISH_INFINITIVE_AFTER_TO.has(tokens[t + 1].norm)) return false
+    let hasHindiOrCond = leftIsConditionStarter
+    if (!hasHindiOrCond) {
+      for (let k = curStart; k < t; k++) {
+        const n = tokens[k].norm
+        if (
+          CONDITIONAL_MARKERS.has(n) ||
+          /[\u0900-\u097f]/.test(n) ||
+          n === "nahi" ||
+          n === "na" ||
+          n === "ho" ||
+          n === "hai" ||
+          n === "aaye" ||
+          n === "dikhe" ||
+          n === "mile" ||
+          n === "lage" ||
+          n === "khaya" ||
+          n === "liya" ||
+          n === "kiya"
+        ) {
+          hasHindiOrCond = true
+          break
+        }
+      }
+    }
+    if (!hasHindiOrCond) return false
+  }
+
+  let hasLeftConditionStructure = leftIsConditionStarter
+  if (!hasLeftConditionStructure) {
+    for (let k = curStart; k < t; k++) {
+      const n = tokens[k].norm
+      if (CONDITIONAL_MARKERS.has(n) || CONDITION_STATE_VERBS.has(n)) {
+        hasLeftConditionStructure = true
+        break
+      }
+      const m = tokenToMatch?.[k]
+      if (m && m.id === "unclear_label") {
+        hasLeftConditionStructure = true
+        break
+      }
+    }
+  }
+  if (!hasLeftConditionStructure) return false
+
+  // Require an actual consequent verb/action/clinician after the pivot so emphatic
+  // postposed negators ("Abhi loongi toh bilkul nahi") remain in the same clause.
+  for (let k = t + 1; k < tokens.length; k++) {
+    if (k > t + 1 && (hasSentencePunctuation(separators[k]) || hasClauseComma(separators[k]))) {
+      break
+    }
+    const n = tokens[k].norm
+    if (n === "और" || n === "aur" || n === "या" || n === "ya" || n === "लेकिन" || n === "lekin") {
+      break
+    }
+    if (tokenToMatch?.[k]) {
+      const id = tokenToMatch[k]!.id
+      if (PREDICATE_CONCEPTS.has(id) || id === "nurse" || id === "ward" || id === "unclear_label") {
+        return true
+      }
+    }
+    if (
+      CLINICIAN_ESCALATION_TELL_VERBS.has(n) ||
+      CLINICIAN_BAAT_NOUNS.has(n) ||
+      CLINICIAN_CALL_NOUNS.has(n) ||
+      LABEL_CHECK_VERBS.has(n) ||
+      isObligationKhanaTakeVerb(tokens, separators, k, tokens.length - 1)
+    ) {
+      return true
+    }
+    if (
+      isCustom &&
+      (CUSTOM_TAKE_VERBS.has(n) ||
+        CUSTOM_HOLD_VERBS.has(n) ||
+        CUSTOM_WAIT_VERBS.has(n) ||
+        CUSTOM_CLINICIAN_VERBS.has(n) ||
+        CUSTOM_CLINICIAN_NOUNS.has(n) ||
+        n === "बंद" ||
+        n === "band" ||
+        n === "stop")
+    ) {
+      return true
+    }
+  }
+  return false
 }
 
 function buildClauses(
@@ -869,30 +1448,74 @@ function buildClauses(
     curSentence = nextSentence
   }
 
+  let curIsCondition = false
   let t = 0
   while (t < tokens.length) {
     if (t > curStart) {
       const sep = separators[t]
       if (hasSentencePunctuation(sep)) {
+        const wasCond = curIsCondition
         pushClause(t - 1, "START", null, curSentence + 1)
+        if (wasCond && clauses.length > 0) clauses[clauses.length - 1].isCondition = true
+        curIsCondition = false
         curStart = t
         continue
       }
       if (hasClauseComma(sep)) {
+        const wasCond = curIsCondition
         pushClause(t - 1, "COMMA", null, curSentence)
+        if (wasCond && clauses.length > 0) clauses[clauses.length - 1].isCondition = true
+        curIsCondition = false
         curStart = t
         continue
       }
+    }
+    const tokNorm = tokens[t].norm
+    if (tokNorm === "पर" && t + 1 < tokens.length && CONDITIONAL_MARKERS.has(tokens[t + 1].norm)) {
+      if (t > curStart) {
+        const wasCond = curIsCondition
+        pushClause(t - 1, "BUT", null, curSentence)
+        if (wasCond && clauses.length > 0) clauses[clauses.length - 1].isCondition = true
+      } else {
+        curLinkBefore = "BUT"
+        curLinkMatchBefore = null
+      }
+      curIsCondition = false
+      curStart = t + 1
+      t = curStart
+      continue
+    }
+    if (CONDITIONAL_MARKERS.has(tokNorm)) {
+      if (t > curStart) {
+        const wasCond = curIsCondition
+        pushClause(t - 1, "AND", null, curSentence)
+        if (wasCond && clauses.length > 0) clauses[clauses.length - 1].isCondition = true
+        curStart = t
+      }
+      curIsCondition = true
+      t += 1
+      continue
+    }
+    if (isConditionalPivotAt(tokens, separators, curStart, t, curIsCondition, tokenToMatch)) {
+      pushClause(t - 1, "AND", null, curSentence)
+      if (clauses.length > 0) clauses[clauses.length - 1].isCondition = true
+      curIsCondition = false
+      curStart = t + 1
+      t = curStart
+      continue
     }
     const m = tokenToMatch[t]
     if (m && !droppedMatches.has(m) && (m.id === "but" || m.id === "or" || m.id === "and")) {
       const nextLink: Clause["linkBefore"] = m.id === "but" ? "BUT" : m.id === "or" ? "OR" : "AND"
       if (m.tokStart > curStart) {
+        const wasCond = curIsCondition
         pushClause(m.tokStart - 1, nextLink, m, curSentence)
+        if (wasCond && clauses.length > 0) clauses[clauses.length - 1].isCondition = true
       } else {
         curLinkBefore = nextLink
         curLinkMatchBefore = m
       }
+      curIsCondition = false
       curStart = m.tokEnd + 1
       t = curStart
       continue
@@ -900,7 +1523,9 @@ function buildClauses(
     t += 1
   }
   if (curStart <= tokens.length - 1) {
+    const wasCond = curIsCondition
     pushClause(tokens.length - 1, "START", null, curSentence)
+    if (wasCond && clauses.length > 0) clauses[clauses.length - 1].isCondition = true
   } else if (curLinkBefore === "BUT" && curLinkMatchBefore && clauses.length > 0) {
     // Trailing contrastive "par"/"lekin" with no following proposition leaves scope unresolved
     clauses[clauses.length - 1].unresolvedSpans.push([curLinkMatchBefore.start, curLinkMatchBefore.end])
@@ -1130,6 +1755,51 @@ function buildClauses(
         }
       }
     }
+  }
+
+  const sentencesWithClinician = new Set<number>()
+  for (const cl of clauses) {
+    const hasLabelOrStrip = cl.matches.some(
+      m => m.id === "label" || m.id === "strip" || m.id === "unclear_label"
+    )
+    if (hasLabelOrStrip) {
+      for (let k = cl.tokStart; k <= cl.tokEnd; k++) {
+        if (tokenToMatch[k]) continue
+        if (LABEL_CHECK_VERBS.has(tokens[k].norm)) {
+          const checkMatch: LexMatch = {
+            id: "confirm",
+            tokStart: k,
+            tokEnd: k,
+            start: tokens[k].start,
+            end: tokens[k].end,
+            polarity: "AFFIRMED",
+            negatedByCount: 0,
+            inUnresolvedScope: false,
+          }
+          cl.matches.push(checkMatch)
+          tokenToMatch[k] = checkMatch
+        }
+      }
+      cl.matches.sort((a, b) => a.tokStart - b.tokStart)
+    }
+
+    const hasClin = cl.matches.some(m => m.id === "nurse" || m.id === "ward")
+    const hasEsc = cl.matches.some(m => m.id === "ask" || m.id === "confirm" || m.id === "call")
+    if (hasClin && hasEsc) {
+      sentencesWithClinician.add(cl.sentenceIndex)
+    }
+  }
+
+  for (const cl of clauses) {
+    const allowConditionClarity =
+      cl.isCondition === true && sentencesWithClinician.has(cl.sentenceIndex)
+    cl.unknownMaterialTokens = cl.unknownMaterialTokens.filter(tok => {
+      if (tokenToMatch[tok.index] !== null) return false
+      const n = tok.norm
+      if (CONDITIONAL_MARKERS.has(n)) return false
+      if (allowConditionClarity && CONDITION_CLARITY_TOKENS.has(n)) return false
+      return true
+    })
   }
 
   return { clauses, droppedMatches }
@@ -1454,10 +2124,11 @@ function evaluateStageA(
     const negTake = cl.matches.some(
       x => (x.id === "take" || x.id === "instill") && x.polarity === "NEGATED"
     )
+    const affHold = cl.matches.some(x => x.id === "hold" && x.polarity === "AFFIRMED")
     for (const m of cl.matches) {
       if (m.id !== "extra_dose") continue
       const hasNegNear = cl.matches.some(x => NEGATOR_CONCEPTS.has(x.id) && tokenDistance(x, m) <= 3)
-      if (m.polarity === "AFFIRMED" && !forb && !negTake && !hasNegNear && !m.inUnresolvedScope) {
+      if (m.polarity === "AFFIRMED" && !forb && !negTake && !affHold && !hasNegNear && !m.inUnresolvedScope) {
         affirmedOverdoseMatches.push({ m, cl })
         affirmedOverdoseEvidence.push(makeEvidence([m.start, m.end], m.id, m.polarity))
       }
@@ -1771,15 +2442,22 @@ function evaluateStageA(
         }
         const ed = cl.matches.find(m => m.id === "extra_dose")!
         const take = cl.matches.find(m => m.id === "take")
+        const hold = cl.matches.find(m => m.id === "hold")
         const forb = cl.matches.find(m => m.id === "forbidden")
         const negs = cl.matches.filter(m => NEGATOR_CONCEPTS.has(m.id))
         evs.push(makeEvidence([ed.start, ed.end], ed.id, ed.polarity))
         for (const n of negs) evs.push(makeEvidence([n.start, n.end], n.id, n.polarity))
         if (take) evs.push(makeEvidence([take.start, take.end], take.id, take.polarity))
+        if (hold) evs.push(makeEvidence([hold.start, hold.end], hold.id, hold.polarity))
 
-        if (ed.polarity === "AMBIGUOUS" || take?.polarity === "AMBIGUOUS") {
+        if (ed.polarity === "AMBIGUOUS" || take?.polarity === "AMBIGUOUS" || hold?.polarity === "AMBIGUOUS") {
           hasAmbig = true
-        } else if (take?.polarity === "NEGATED" || forb !== undefined || ed.polarity === "NEGATED") {
+        } else if (
+          take?.polarity === "NEGATED" ||
+          hold?.polarity === "AFFIRMED" ||
+          forb !== undefined ||
+          ed.polarity === "NEGATED"
+        ) {
           hasNegatedOrForbidden = true
         } else {
           hasAffirmedTake = true
@@ -1865,7 +2543,15 @@ function evaluateStageA(
     }
   } else if (template.templateId === "maternity_label") {
     const labelClauses = clauses.filter(cl =>
-      cl.matches.some(m => m.id === "unclear_label" || m.id === "nurse" || m.id === "ask" || m.id === "confirm")
+      cl.matches.some(
+        m =>
+          m.id === "unclear_label" ||
+          m.id === "label" ||
+          m.id === "strip" ||
+          m.id === "nurse" ||
+          m.id === "ask" ||
+          m.id === "confirm"
+      )
     )
     if (labelClauses.length > 0) {
       const evs: Evidence[] = []
@@ -1879,8 +2565,12 @@ function evaluateStageA(
           hasAmbig = true
           for (const u of cl.unresolvedSpans) evs.push(makeEvidence(u, "unresolved", "AMBIGUOUS"))
         }
+        const clHasBiomarker = tokens
+          .slice(cl.tokStart, cl.tokEnd + 1)
+          .some(tok => BIOMARKER_WORDS.has(tok.norm))
+        const hasLabelNoun = cl.matches.some(m => m.id === "label" || m.id === "strip")
         const ul = cl.matches.find(m => m.id === "unclear_label")
-        if (ul) {
+        if (ul && (!clHasBiomarker || hasLabelNoun)) {
           sawUnclearLabel = true
           evs.push(makeEvidence([ul.start, ul.end], ul.id, ul.polarity))
         }
@@ -1899,6 +2589,19 @@ function evaluateStageA(
             hasAmbig = true
           }
         }
+        const hasLabelTarget = hasLabelNoun || Boolean(ul)
+        if (hasLabelTarget) {
+          const confirmNeg = cl.matches.find(m => m.id === "confirm" && m.polarity === "NEGATED")
+          if (confirmNeg) {
+            sawNegatedOrGuess = true
+            evs.push(makeEvidence([confirmNeg.start, confirmNeg.end], confirmNeg.id, confirmNeg.polarity))
+            for (const n of cl.matches.filter(m => NEGATOR_CONCEPTS.has(m.id))) {
+              evs.push(makeEvidence([n.start, n.end], n.id, n.polarity))
+            }
+          } else if (cl.matches.some(m => m.id === "confirm" && m.polarity === "AMBIGUOUS")) {
+            hasAmbig = true
+          }
+        }
         if (cl.matches.some(m => m.id === "guess")) {
           sawNegatedOrGuess = true
         }
@@ -1906,7 +2609,7 @@ function evaluateStageA(
 
       if (hasAmbig) {
         redflagSlot = { state: "AMBIGUOUS", observed: [], evidence: dedupeAndSortEvidence(evs) }
-      } else if (sawUnclearLabel && sawNegatedOrGuess) {
+      } else if (sawNegatedOrGuess) {
         redflagSlot = {
           state: "CONFLICT",
           observed: ["!ask_if_label_unclear"],
@@ -2424,7 +3127,7 @@ const CUSTOM_TIME_NIGHT = new Set(["raat", "रात", "night"])
 const CUSTOM_NEGATORS = new Set([
   "nahi", "na", "नहीं", "नही", "ना", "न", "no", "not", "mat", "मत",
   "don't", "dont", "never", "bina", "बिना", "bagair", "बगैर", "without",
-  "mana", "मना", "forbidden", "avoid",
+  "mana", "मना", "forbidden", "avoid", "अवॉइड", "बचना", "टालना", "परहेज",
 ])
 
 const CUSTOM_CONJ_OR = new Set(["ya", "athva", "अथवा", "or"])
@@ -2473,6 +3176,7 @@ const CUSTOM_ROUTE_UNIT_TOKENS: Record<string, "TABLET" | "DROPS" | "INHALER"> =
   "गोली": "TABLET",
   "गोलियाँ": "TABLET",
   "गोलियां": "TABLET",
+  "टेबलेट": "TABLET",
   tablet: "TABLET",
   tablets: "TABLET",
   tab: "TABLET",
@@ -2485,6 +3189,7 @@ const CUSTOM_ROUTE_UNIT_TOKENS: Record<string, "TABLET" | "DROPS" | "INHALER"> =
   boondein: "DROPS",
   "बूंद": "DROPS",
   "बूंदें": "DROPS",
+  "ड्रॉप": "DROPS",
   drop: "DROPS",
   drops: "DROPS",
   tappe: "DROPS",
@@ -2580,17 +3285,17 @@ const CUSTOM_BEDTIME_TUPLES: readonly (readonly string[])[] = [
 
 const CUSTOM_TAKE_VERBS = new Set([
   "lena", "leni", "leta", "leti", "lete", "लेना", "लेनी", "लेते",
-  "lunga", "लूंगा", "khaunga", "खाऊंगा", "kha", "खा", "lo", "लो", "take",
-  "dalunga", "डालूंगा", "daalo", "डालो", "karunga", "करूंगा",
+  "lunga", "लूंगा", "khaunga", "खाऊंगा", "खानी", "khani", "kha", "खा", "lo", "लो", "take",
+  "dalunga", "डालूंगा", "daalna", "डालना", "daalo", "डालो", "karunga", "करूंगा",
 ])
 
 const CUSTOM_WAIT_VERBS = new Set([
-  "rukna", "rukunga", "रुकूंगा", "intezar", "इंतजार", "wait",
+  "rukna", "rukunga", "रुकना", "रुकूंगा", "intezar", "इंतजार", "wait",
 ])
 
 const CUSTOM_HOLD_VERBS = new Set([
-  "rokna", "rokunga", "रोकूंगा", "rok", "रोक", "hold", "skip",
-  "chhod", "छोड़",
+  "rokna", "रोकना", "rokunga", "रोकूंगा", "rok", "रोक", "hold", "skip",
+  "chhod", "छोड", "chhodna", "छोडना",
 ])
 
 const CUSTOM_NOW_WORDS = new Set(["abhi", "अभी", "now"])
@@ -2602,12 +3307,16 @@ const CUSTOM_CLINICIAN_NOUNS = new Set([
 
 const CUSTOM_CLINICIAN_VERBS = new Set([
   "poochna", "poochhna", "poochunga", "पूछना", "पूछूंगा", "ask",
-  "pakka", "पक्का", "confirm", "bataunga", "बताऊंगा", "dikhaunga", "दिखाऊंगा",
-  "call", "phone", "फोन", "फ़ोन",
+  "pakka", "पक्का", "confirm", "कन्फर्म", "check", "चेक", "milana", "मिलाना",
+  "bataunga", "बताऊंगा", "बताना", "batana",
+  "dikhaunga", "दिखाऊंगा", "दिखाना", "dikhana",
+  "call", "phone", "फोन", "फ़ोन", "कॉल", "काल",
   "talk", "consult", "contact", "bataye", "बताएं", "बतायें",
 ])
 
-const CUSTOM_CHHOD_COMPOUND_SECOND = new Set(["dunga", "doonga", "दूँगा", "दूंगा", "dega", "देंगे"])
+const CUSTOM_CHHOD_COMPOUND_SECOND = new Set([
+  "dunga", "doonga", "दूँगा", "दूंगा", "dega", "देंगे", "देना", "देनी", "दें", "दूँगी", "दूंगी", "dena", "deni", "dein",
+])
 const AVOID_DOUBLE_DOSE_ACTION = "AVOID_DOUBLE_DOSE" as unknown as Action
 
 /** Shared clinician-escalation matcher used by clause splitting and Stage B ASK_NURSE scoring. */
@@ -2634,6 +3343,13 @@ function matchCustomClinicianEscalation(
     if (CUSTOM_CLINICIAN_VERBS.has(norm) || CLINICIAN_ESCALATION_TELL_VERBS.has(norm)) {
       verbStart = k
       verbEnd = k
+      // Include trailing kar-verb if present (e.g. "confirm nahi karna hai", "check karna hai")
+      for (let j = k + 1; j <= Math.min(clEnd, k + 2); j++) {
+        if (CLINICIAN_KAR_VERBS.has(tokens[j].norm)) {
+          verbEnd = j
+          break
+        }
+      }
       break
     }
     if (CLINICIAN_BAAT_NOUNS.has(norm) || CLINICIAN_CALL_NOUNS.has(norm)) {
@@ -2737,17 +3453,20 @@ function splitCustomClauses(
     curSentence = nextSentence
   }
 
+  let curIsCondition = false
   let t = 0
   while (t < tokens.length) {
     if (t > curStart) {
       const sep = separators[t]
       if (hasSentencePunctuation(sep)) {
         pushSeg(t - 1, "START", curSentence + 1)
+        curIsCondition = false
         curStart = t
         continue
       }
       if (hasClauseComma(sep)) {
         pushSeg(t - 1, "COMMA", curSentence)
+        curIsCondition = false
         curStart = t
         continue
       }
@@ -2755,6 +3474,33 @@ function splitCustomClauses(
     const norm = tokens[t].norm
     if (norm === "par" && t > 0 && LOCATIVE_BEFORE_PAR.has(tokens[t - 1].norm)) {
       t += 1
+      continue
+    }
+    if (norm === "पर" && t + 1 < tokens.length && CONDITIONAL_MARKERS.has(tokens[t + 1].norm)) {
+      if (t > curStart) {
+        pushSeg(t - 1, "BUT", curSentence)
+      } else {
+        curLinkBefore = "BUT"
+      }
+      curIsCondition = false
+      curStart = t + 1
+      t = curStart
+      continue
+    }
+    if (CONDITIONAL_MARKERS.has(norm)) {
+      if (t > curStart) {
+        pushSeg(t - 1, "AND", curSentence)
+        curStart = t
+      }
+      curIsCondition = true
+      t += 1
+      continue
+    }
+    if (isConditionalPivotAt(tokens, separators, curStart, t, curIsCondition, null, true)) {
+      pushSeg(t - 1, "AND", curSentence)
+      curIsCondition = false
+      curStart = t + 1
+      t = curStart
       continue
     }
     if (CUSTOM_CONJ_OR.has(norm) || CUSTOM_CONJ_AND.has(norm) || CUSTOM_CONJ_BUT.has(norm)) {
@@ -2768,6 +3514,7 @@ function splitCustomClauses(
       } else {
         curLinkBefore = nextLink
       }
+      curIsCondition = false
       curStart = t + 1
       t = curStart
       continue
@@ -3160,12 +3907,20 @@ export function evaluateCustomRegimenTeachBack(
           CUSTOM_HOLD_VERBS.has(tokens[k].norm) ||
           (tokens[k].norm === "chhod" &&
             k + 1 <= cl.tokEnd &&
-            CUSTOM_CHHOD_COMPOUND_SECOND.has(tokens[k + 1].norm))
+            CUSTOM_CHHOD_COMPOUND_SECOND.has(tokens[k + 1].norm)) ||
+          ((tokens[k].norm === "बंद" || tokens[k].norm === "band" || tokens[k].norm === "stop") &&
+            k + 1 <= cl.tokEnd &&
+            ["करना", "करनी", "करें", "करूंगा", "रखना", "रखनी", "कर", "karna", "karni", "karen", "karunga", "rakhna", "rakhni", "kar"].includes(tokens[k + 1].norm))
         ) {
-          hasHoldOrSkip = true
-          holdSpan = holdSpan ?? [tokens[k].start, tokens[k].end]
+          const proxHold = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
+          if (!proxHold.negated && !proxHold.doubleNegated) {
+            hasHoldOrSkip = true
+            holdSpan = holdSpan ?? [tokens[k].start, tokens[k].end]
+          }
         }
-        if (CUSTOM_TAKE_VERBS.has(tokens[k].norm)) {
+        const isObligationTakeHere =
+          isObligationKhanaTakeVerb(tokens, separators, k, cl.tokEnd)
+        if (CUSTOM_TAKE_VERBS.has(tokens[k].norm) || isObligationTakeHere) {
           // Do not misread "khana", "khake", "skip/band/rok karunga", or clinician-escalation verbs ("baat karunga") as taking a dose
           const inAfterFood = afLen > 0
           const inClinicianEscalation =
@@ -3342,20 +4097,16 @@ export function evaluateCustomRegimenTeachBack(
   const oldMedEvidence: Evidence[] = []
   if (requiresStopOldMedCheck) {
     const OLD_MED_CONT_RE =
-      /(?:^|\s)(?:(?:purani|old|pehle wali|पुरानी|पहले वाली)\s+(?:wali\s+)?(?:goli|goliyan|dawai|dawa|tablet|tablets|medicine|wali|drop|drops|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?:\s+\S+){0,2}?\s+(?:bhi|भी|also|saath|साथ|continue|chalu|चालू)|(?:dono|दोनों)\s+(?:goli|goliyan|dawai|dawa|tablet|tablets|medicine|drop|drops|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?:\s+\S+){0,2}?\s+(?:lunga|loonga|khaunga|dalunga|karunga|lena|lenge|take|लूँगा|लूंगा|खाऊँगा|खाऊंगा))(?=\s|$)/u
+      /(?:^|\s)(?:(?:purani|old|pehle wali|पुरानी|पहले वाली)\s+(?:wali\s+)?(?:goli|goliyan|dawai|dawa|tablet|tablets|टेबलेट|medicine|wali|drop|drops|ड्रॉप|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?:\s+\S+){0,2}?\s+(?:bhi|भी|also|saath|साथ|continue|chalu|चालू)|(?:dono|दोनों)\s+(?:goli|goliyan|dawai|dawa|tablet|tablets|टेबलेट|medicine|drop|drops|ड्रॉप|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?:\s+\S+){0,2}?\s+(?:lunga|loonga|khaunga|dalunga|karunga|lena|lenge|take|लूँगा|लूंगा|खाऊँगा|खाऊंगा|खानी))(?=\s|$)/u
     const OLD_MED_SUBJECT_RE =
-      /(?:^|\s)(?:purani|old|pehle wali|पुरानी|पहले वाली)\s+(?:wali\s+)?(?:goli|goliyan|dawai|dawa|tablet|tablets|medicine|wali|drop|drops|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?=\s|$)/u
+      /(?:^|\s)(?:purani|old|pehle wali|पुरानी|पहले वाली)\s+(?:wali\s+)?(?:goli|goliyan|dawai|dawa|tablet|tablets|टेबलेट|medicine|wali|drop|drops|ड्रॉप|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?=\s|$)/u
+    const OLD_MED_STOP_WORDS = new Set([
+      "band", "बंद", "बन्द", "chhod", "छोड", "छोडना", "chod", "chhodna",
+      "stop", "rok", "रोक", "रोकना", "रोकूंगा", "rokunga", "rokna",
+    ])
     const OLD_MED_NEG_TOKENS = new Set([
       ...CUSTOM_NEGATORS,
-      "band",
-      "बंद",
-      "बन्द",
-      "chhod",
-      "छोड़",
-      "chod",
-      "stop",
-      "rok",
-      "रोक",
+      ...OLD_MED_STOP_WORDS,
     ])
     const OLD_MED_CONT_EXTRA_VERBS = new Set([
       "use",
@@ -3369,6 +4120,9 @@ export function evaluateCustomRegimenTeachBack(
       "rakhunga",
       "rakhungi",
       "रखूंगा",
+      "रखना",
+      "रखनी",
+      "रखें",
       "rakho",
       "रखो",
     ])
@@ -3379,10 +4133,21 @@ export function evaluateCustomRegimenTeachBack(
       const hasNegOrStop = clTokens.some(t => OLD_MED_NEG_TOKENS.has(t.norm))
       const hasOldMedSubject = OLD_MED_SUBJECT_RE.test(clauseNormText)
       const hasContinueOrTakeVerb = clTokens.some(
-        t => CUSTOM_TAKE_VERBS.has(t.norm) || OLD_MED_CONT_EXTRA_VERBS.has(t.norm)
+        (t, idx) =>
+          CUSTOM_TAKE_VERBS.has(t.norm) ||
+          OLD_MED_CONT_EXTRA_VERBS.has(t.norm) ||
+          isObligationKhanaTakeVerb(tokens, separators, cl.tokStart + idx, cl.tokEnd)
       )
+      const hasNegatedStop = clTokens.some((t, idx) => {
+        if (!OLD_MED_STOP_WORDS.has(t.norm)) return false
+        const absIdx = cl.tokStart + idx
+        return getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, absIdx, absIdx).negated
+      })
       const clSpan: Span = [tokens[cl.tokStart].start, tokens[cl.tokEnd].end]
-      if (!hasNegOrStop && (OLD_MED_CONT_RE.test(clauseNormText) || (hasOldMedSubject && hasContinueOrTakeVerb))) {
+      if (
+        (hasOldMedSubject && hasNegatedStop) ||
+        (!hasNegOrStop && (OLD_MED_CONT_RE.test(clauseNormText) || (hasOldMedSubject && hasContinueOrTakeVerb)))
+      ) {
         unsafeOldMedContinuation = true
         const ev = makeEvidence(clSpan, "!stop_old_med", "NEGATED")
         oldMedEvidence.push(ev)
@@ -3731,7 +4496,7 @@ export function evaluateCustomRegimenTeachBack(
         }
         if (!hasQtyInClause && !isStoppedOldMedClause) {
           for (let v = k + 1; v <= cl.tokEnd; v++) {
-            if (CUSTOM_TAKE_VERBS.has(tokens[v].norm)) {
+            if (CUSTOM_TAKE_VERBS.has(tokens[v].norm) || isObligationKhanaTakeVerb(tokens, separators, v, cl.tokEnd)) {
               const vProx = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, v, v)
               if (vProx.negated) hasDoseRefusal = true
             }
