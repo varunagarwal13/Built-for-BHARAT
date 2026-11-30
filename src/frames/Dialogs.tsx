@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Download, FileText, Plus, Trash2 } from "lucide-react"
+import { Download, FileText, Link2, Plus, Trash2 } from "lucide-react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,6 +22,7 @@ import {
 import type { ReceiptKind, SessionRecord, Template, TemplateId, Turn } from "../domain/contracts"
 import { getLocalIsoDate } from "../domain/machine"
 import { SEED } from "../domain/parser"
+import { buildPatientShareUrl } from "../lib/patientShareLink"
 import {
   buildDictionaryCsv,
   buildDictionaryTxt,
@@ -37,7 +38,40 @@ import {
   type WardCaseFollowUpStatus,
   type WardCaseRecord,
 } from "../storage"
+import {
+  isCustomOrderConsistentWithProtocol,
+  loadSavedCustomCardsWithStatus,
+  resolveSavedCustomTemplate,
+  type SavedCustomCardEntry,
+} from "./CustomCardDialog"
 import { LiveSlotDiff, ParserEvidenceStrip, PolitenessMeter } from "./EvidencePanels"
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // Fallback to hidden textarea + execCommand for non-clipboard contexts.
+    }
+  }
+  if (typeof document === "undefined" || !document.body) return false
+  const textarea = document.createElement("textarea")
+  textarea.value = text
+  textarea.setAttribute("readonly", "")
+  textarea.style.position = "fixed"
+  textarea.style.opacity = "0"
+  textarea.style.pointerEvents = "none"
+  document.body.appendChild(textarea)
+  textarea.select()
+  try {
+    return document.execCommand("copy")
+  } catch {
+    return false
+  } finally {
+    document.body.removeChild(textarea)
+  }
+}
 
 export function formatReceiptKindLabel(kind: ReceiptKind): string {
   if (kind === "LIVE_REHEARSAL") return "Live rehearsal"
@@ -603,13 +637,18 @@ export function WardCasesDialog({
   onStartNurseCase: (wardCase: WardCaseRecord) => void
   onHandToPatient: (wardCase: WardCaseRecord) => void
   onCasesChanged: (cases: WardCaseRecord[]) => void
-  savedCustomCards?: ReadonlyArray<{ id: string; templateId: TemplateId; title: string }>
+  savedCustomCards?: ReadonlyArray<SavedCustomCardEntry | { id: string; templateId: TemplateId; title: string }>
 }) {
   const [cases, setCases] = useState<WardCaseRecord[]>([])
   const [fallbackMemory, setFallbackMemory] = useState(false)
   const [loading, setLoading] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [linkCopyStatus, setLinkCopyStatus] = useState<{
+    caseId: string
+    message: string
+    isError: boolean
+  } | null>(null)
   const [bedCaseLabel, setBedCaseLabel] = useState("")
   const [treatingDoctorDemo, setTreatingDoctorDemo] = useState("")
   const [procedureNote, setProcedureNote] = useState("")
@@ -618,7 +657,10 @@ export function WardCasesDialog({
   const [assignedSelection, setAssignedSelection] = useState<string>("morning_tablet")
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setLinkCopyStatus(null)
+      return
+    }
     let active = true
     setLoading(true)
     listWardCases()
@@ -681,11 +723,63 @@ export function WardCasesDialog({
   }
 
   const handleDeleteCase = async (caseId: string) => {
+    setLinkCopyStatus(null)
     await deleteWardCase(caseId)
     const refreshed = await listWardCases()
     setCases(refreshed.cases)
     setFallbackMemory(refreshed.fallbackMemory)
     onCasesChanged(refreshed.cases)
+  }
+
+  const resolveShareTemplateForWardCase = (wardCase: WardCaseRecord): Template => {
+    const baseTemplate =
+      SEED.templates.find(t => t.templateId === wardCase.assignedTemplateId) ?? SEED.templates[0]
+    if (!wardCase.assignedCustomCardId) return baseTemplate
+    const latestRead = loadSavedCustomCardsWithStatus()
+    const fullFromProp = savedCustomCards.filter(
+      (c): c is SavedCustomCardEntry => "order" in c && typeof c.order === "string"
+    )
+    const cardPool = latestRead.storageAvailable
+      ? latestRead.cards
+      : latestRead.cards.length > 0
+        ? latestRead.cards
+        : fullFromProp
+    const match =
+      cardPool.find(c => c.id === wardCase.assignedCustomCardId) ??
+      fullFromProp.find(c => c.id === wardCase.assignedCustomCardId)
+    if (!match || match.templateId !== wardCase.assignedTemplateId) {
+      return baseTemplate
+    }
+    const resolved = resolveSavedCustomTemplate(match)
+    return isCustomOrderConsistentWithProtocol(resolved) ? resolved : baseTemplate
+  }
+
+  const handleCopyPatientLink = async (wardCase: WardCaseRecord) => {
+    const origin = typeof window !== "undefined" ? window.location.origin : ""
+    const shareTemplate = resolveShareTemplateForWardCase(wardCase)
+    const shareUrl = origin ? buildPatientShareUrl(origin, shareTemplate) : null
+    if (!shareUrl) {
+      setLinkCopyStatus({
+        caseId: wardCase.caseId,
+        message: "Patient link unavailable for this card.",
+        isError: true,
+      })
+      return
+    }
+    const copied = await copyTextToClipboard(shareUrl)
+    setLinkCopyStatus(
+      copied
+        ? {
+            caseId: wardCase.caseId,
+            message: "Patient link copied (no personal info)",
+            isError: false,
+          }
+        : {
+            caseId: wardCase.caseId,
+            message: "Could not copy patient link. Copy after opening Patient View.",
+            isError: true,
+          }
+    )
   }
 
   return (
@@ -913,6 +1007,15 @@ export function WardCasesDialog({
                     <Button
                       type="button"
                       variant="outline"
+                      onClick={() => void handleCopyPatientLink(item)}
+                      className="min-h-11 border-[#D8E2EF] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+                    >
+                      <Link2 className="size-3.5" aria-hidden="true" />
+                      <span>Copy Patient Link</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
                       aria-label={`Delete ${item.bedCaseLabel}`}
                       onClick={() => void handleDeleteCase(item.caseId)}
                       className="ml-auto min-h-11 min-w-11 border-[#D8E2EF] bg-[#FFFFFF] px-2.5 text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#DC2626]"
@@ -920,6 +1023,16 @@ export function WardCasesDialog({
                       <Trash2 className="size-4" aria-hidden="true" />
                     </Button>
                   </div>
+                  {linkCopyStatus?.caseId === item.caseId && (
+                    <p
+                      role={linkCopyStatus.isError ? "alert" : "status"}
+                      className={`text-xs font-semibold ${
+                        linkCopyStatus.isError ? "text-[#DC2626]" : "text-[#0E3AD9]"
+                      }`}
+                    >
+                      {linkCopyStatus.message}
+                    </p>
+                  )}
                 </li>
               )
             })}

@@ -8,6 +8,7 @@ import type { RehearsalState } from "../domain/machine"
 import { formatCustomRegimenSummary } from "./CustomCardDialog"
 import { ClinicalStepper } from "./ClinicalStepper"
 import { NurseMotionButton } from "./NurseMotionPrimitives"
+import { PatientDoubtsDrawer } from "./PatientDoubtsDrawer"
 import { useReportShellFrame } from "./ShellContinuity"
 
 function getStageAChecklistRows(
@@ -74,22 +75,30 @@ export function Frame3Prepare({
   headingRef,
   state,
   capabilities,
+  isHomePracticeLink = false,
   onSelectSpeaker,
   onSelectLocale,
   onSetConsent,
   onStartPractice,
   onNurseHelp,
   onChooseAnotherCard,
+  onExitHomePractice,
+  onSpeakDoubt,
+  onCancelDoubtAudio,
 }: {
   headingRef: React.RefObject<HTMLHeadingElement | null>
   state: RehearsalState
   capabilities: { secureContext: boolean; speechRecognition: boolean }
+  isHomePracticeLink?: boolean
   onSelectSpeaker: (speaker: SpeakerTag) => void
   onSelectLocale: (locale: Locale) => void
   onSetConsent: (consented: boolean) => void
   onStartPractice: () => void
   onNurseHelp: () => void
   onChooseAnotherCard: () => void
+  onExitHomePractice?: () => void
+  onSpeakDoubt?: (text: string, locale: Locale) => Promise<void>
+  onCancelDoubtAudio?: () => void
 }) {
   useReportShellFrame("F3")
   const [langChoice, setLangChoice] = useState<"hi" | "hinglish" | "en">(() =>
@@ -140,11 +149,17 @@ export function Frame3Prepare({
               <Button
                 type="button"
                 variant="ghost"
-                aria-label="Return to Nurse Desk"
-                onClick={onChooseAnotherCard}
+                aria-label={isHomePracticeLink ? "Exit home practice" : "Return to Nurse Desk"}
+                onClick={() => {
+                  if (isHomePracticeLink && onExitHomePractice) {
+                    onExitHomePractice()
+                    return
+                  }
+                  onChooseAnotherCard()
+                }}
                 className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#07164D]"
               >
-                Clinician Exit
+                {isHomePracticeLink ? "Exit home practice" : "Clinician Exit"}
               </Button>
             ) : (
               <NurseMotionButton
@@ -182,6 +197,11 @@ export function Frame3Prepare({
           <div className="grid grid-cols-1 divide-y divide-[#D8E2EF] min-[960px]:grid-cols-[minmax(240px,0.42fr)_minmax(0,0.58fr)] min-[960px]:divide-x min-[960px]:divide-y-0">
             {/* Ice Light Context Panel */}
             <div aria-label="Sample order" className="surface-context min-w-0 space-y-5 p-4 min-[960px]:p-6">
+              {isHomePracticeLink && (
+                <div className="inline-flex items-center rounded-[var(--radius-inset)] border border-[#0E3AD9]/25 bg-[#FFFFFF] px-2.5 py-1 text-xs font-bold text-[#0E3AD9]">
+                  Home re-practice · Non-PHI card
+                </div>
+              )}
               <div className="space-y-1 border-b border-[#D8E2EF] pb-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-xl font-bold text-[#07164D]">
@@ -373,6 +393,18 @@ export function Frame3Prepare({
                   <span>Nurse help</span>
                 </Button>
               </div>
+
+              {!isJudge && (
+                <div className="pt-1">
+                  <PatientDoubtsDrawer
+                    card={template}
+                    locale={state.locale}
+                    onSpeakText={onSpeakDoubt}
+                    onCancelAudio={onCancelDoubtAudio}
+                    triggerClassName="w-full justify-center sm:w-auto"
+                  />
+                </div>
+              )}
 
               {!isPatient && !isJudge && (
                 <details className="rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#F8FAFD]">

@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react"
 import { AlertTriangle, ArrowLeft, CheckSquare, LifeBuoy, Play, RotateCcw, Square } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { CaseContext, DischargeType, FollowUp, ShowMeStatus } from "../domain/contracts"
+import type { CaseContext, DischargeType, FollowUp, Locale, ShowMeStatus } from "../domain/contracts"
 import { canApproveAndSeal, MAX_REPAIR_CYCLES, type RehearsalState } from "../domain/machine"
 import { cn } from "@/lib/utils"
 import { ClinicalStepper } from "./ClinicalStepper"
 import { TurnEvidenceCard } from "./EvidencePanels"
+import { PatientDoubtsDrawer } from "./PatientDoubtsDrawer"
 import { useReportShellFrame } from "./ShellContinuity"
 
 const DISCHARGE_OPTIONS: readonly { value: DischargeType; label: string }[] = [
@@ -23,10 +24,15 @@ export function Frame6Review({
   headingRef,
   state,
   clinicianTakenOver = false,
+  isHomePracticeLink = false,
   storageAvailable,
   storageError,
   isPlayingClip,
   onClinicianTakeover,
+  onRestartHomePractice,
+  onExitHomePractice,
+  onSpeakDoubt,
+  onCancelDoubtAudio,
   onPlayClip,
   onStopClip,
   onSetCheckedAnswers,
@@ -47,10 +53,15 @@ export function Frame6Review({
   headingRef: React.RefObject<HTMLHeadingElement | null>
   state: RehearsalState
   clinicianTakenOver?: boolean
+  isHomePracticeLink?: boolean
   storageAvailable: boolean
   storageError: string | null
   isPlayingClip: boolean
   onClinicianTakeover?: () => void
+  onRestartHomePractice?: () => void
+  onExitHomePractice?: () => void
+  onSpeakDoubt?: (text: string, locale: Locale) => Promise<void>
+  onCancelDoubtAudio?: () => void
   onPlayClip: () => void
   onStopClip: () => void
   onSetCheckedAnswers: (checked: boolean) => void
@@ -73,7 +84,8 @@ export function Frame6Review({
   const isCommitting = state.voiceState === "committing"
   const isAssisted = state.voiceState === "assisted_review" || state.mode === "ASSISTED"
   const isJudge = state.mode === "EVALUATOR" || state.originMode === "EVALUATOR"
-  const awaitingPatientHandback = state.viewRole === "PATIENT" && !clinicianTakenOver
+  const awaitingPatientHandback =
+    !isHomePracticeLink && state.viewRole === "PATIENT" && !clinicianTakenOver
   const wasAwaitingRef = useRef(awaitingPatientHandback)
   const sealCheck = canApproveAndSeal(state)
   const speakerVoiceLabel =
@@ -85,6 +97,69 @@ export function Frame6Review({
     }
     wasAwaitingRef.current = awaitingPatientHandback
   }, [awaitingPatientHandback, headingRef])
+
+  if (isHomePracticeLink) {
+    return (
+      <main data-frame="F6" data-voice-state={state.voiceState} className="py-5 sm:py-6">
+        <div className="nurse-container space-y-5">
+          <ClinicalStepper activeStep={4} />
+
+          <div className="relative space-y-2 pb-2">
+            <div className="inline-flex items-center rounded-[var(--radius-inset)] border border-[#0E3AD9]/25 bg-[#EEF4FF] px-2.5 py-1 text-xs font-bold text-[#0E3AD9]">
+              Home re-practice · Non-PHI card
+            </div>
+            <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
+              Practice complete · Checked locally on your phone
+            </h1>
+            <span
+              aria-hidden="true"
+              className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
+            />
+          </div>
+
+          <section
+            aria-label="Home practice summary"
+            className="surface-sheet space-y-4 p-5 sm:p-6"
+          >
+            <div className="space-y-1.5 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF]/60 p-3.5">
+              <p className="text-sm font-bold text-[#07164D]">{template.title}</p>
+              <p lang="hi-IN" className="text-sm text-[#07164D]/90">
+                {template.order}
+              </p>
+            </div>
+            <p className="text-sm font-semibold text-[#07164D]/85">
+              Only your ward nurse can seal an official hospital discharge receipt.
+            </p>
+            <div className="action-row flex flex-wrap gap-3 pt-1">
+              <Button
+                type="button"
+                onClick={() => onRestartHomePractice?.()}
+                className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+              >
+                <RotateCcw className="size-4" aria-hidden="true" />
+                <span>Practice again</span>
+              </Button>
+              <PatientDoubtsDrawer
+                card={template}
+                locale={state.locale}
+                onSpeakText={onSpeakDoubt}
+                onCancelAudio={onCancelDoubtAudio}
+                triggerClassName="min-h-12 rounded-[var(--control-radius)] px-4"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onExitHomePractice?.()}
+                className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF]"
+              >
+                <span>Exit home practice</span>
+              </Button>
+            </div>
+          </section>
+        </div>
+      </main>
+    )
+  }
 
   if (awaitingPatientHandback) {
     return (

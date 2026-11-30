@@ -23,6 +23,7 @@ import {
   Frame6Review,
   Frame7Receipt,
 } from "./frames"
+import { parsePatientShareUrl, type ParsedPatientShareLink } from "./lib/patientShareLink"
 import {
   defaultDb,
   generateSessionId,
@@ -71,8 +72,80 @@ function summarizeLiveAnnouncement(state: RehearsalState): string {
   return ""
 }
 
+type RehearsalAction = Parameters<typeof rehearsalReducer>[1]
+type AppAction =
+  | RehearsalAction
+  | { type: "RESTART_HOME_PRACTICE"; template: Template; sessionId: string }
+
+function appReducer(state: RehearsalState, action: AppAction): RehearsalState {
+  if (action.type === "RESTART_HOME_PRACTICE") {
+    return rehearsalReducer(
+      {
+        ...createInitialState(),
+        frame: "F2",
+        consoleTab: "LIVE",
+        originMode: "LIVE",
+        viewRole: "PATIENT",
+        handoffTemplateId: action.template.templateId,
+        handoffTemplate: action.template,
+        caseContext: {},
+        notice: null,
+      },
+      {
+        type: "START_PATIENT_HANDOFF_REHEARSAL",
+        template: action.template,
+        sessionId: action.sessionId,
+      }
+    )
+  }
+  return rehearsalReducer(state, action)
+}
+
+const INVALID_PATIENT_LINK_NOTICE =
+  "This patient link is invalid or incomplete. Ask your ward nurse for a fresh link."
+
+function resolveBootShareTemplate(parsed: ParsedPatientShareLink): Template | null {
+  if (parsed.kind === "custom") return parsed.card
+  if (parsed.kind === "builtin") {
+    return SEED.templates.find(t => t.templateId === parsed.cardId) ?? null
+  }
+  return null
+}
+
+function createBootState(parsed: ParsedPatientShareLink): RehearsalState {
+  const base = createInitialState()
+  if (parsed.kind === "none") return base
+  const tpl = resolveBootShareTemplate(parsed)
+  return {
+    ...base,
+    frame: "F2",
+    consoleTab: "LIVE",
+    originMode: "LIVE",
+    viewRole: "PATIENT",
+    handoffTemplateId: tpl ? tpl.templateId : null,
+    handoffTemplate: tpl,
+    caseContext: {},
+    notice: null,
+  }
+}
+
 export function App() {
-  const [state, dispatch] = useReducer(rehearsalReducer, undefined, createInitialState)
+  const initialBootShareRef = useRef<ParsedPatientShareLink | null>(null)
+  if (initialBootShareRef.current === null) {
+    initialBootShareRef.current =
+      typeof window !== "undefined" ? parsePatientShareUrl(window.location.search) : { kind: "none" }
+  }
+  const bootShare = initialBootShareRef.current
+
+  const [homePracticeTemplate, setHomePracticeTemplate] = useState<Template | null>(() =>
+    resolveBootShareTemplate(bootShare)
+  )
+  const [invalidPatientLinkMessage, setInvalidPatientLinkMessage] = useState<string | null>(() =>
+    bootShare.kind === "invalid" ? INVALID_PATIENT_LINK_NOTICE : null
+  )
+  const isHomePracticeLink = homePracticeTemplate !== null
+
+  const [state, dispatch] = useReducer(appReducer, bootShare, createBootState)
   const stateRef = useRef(state)
   stateRef.current = state
 
@@ -90,7 +163,9 @@ export function App() {
   }, [])
 
   const [hydratingRoute, setHydratingRoute] = useState(() =>
-    typeof window !== "undefined" && window.location.pathname.startsWith("/receipt/")
+    typeof window !== "undefined" &&
+    bootShare.kind === "none" &&
+    window.location.pathname.startsWith("/receipt/")
   )
   const [capabilities, setCapabilities] = useState(() => detectSpeechCapabilities())
   const [hasLocalVoice, setHasLocalVoice] = useState(false)
@@ -155,10 +230,10 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    if (state.frame === "F6") {
+    if (state.frame === "F6" && !isHomePracticeLink) {
       void probeStorage()
     }
-  }, [state.frame, probeStorage])
+  }, [state.frame, isHomePracticeLink, probeStorage])
 
   const settleInterruptedAudioState = useCallback(() => {
     const cur = stateRef.current
@@ -238,6 +313,9 @@ export function App() {
   // Deep-link hydration on initial mount
   useEffect(() => {
     if (typeof window === "undefined") return
+    if (initialBootShareRef.current && initialBootShareRef.current.kind !== "none") {
+      return
+    }
     const path = window.location.pathname
     if (path === "/" || path === "") {
       return
@@ -276,10 +354,26 @@ export function App() {
   useEffect(() => {
     if (typeof window === "undefined" || hydratingRoute) return
     const targetPath = frameToPath(state)
-    if (window.location.pathname !== targetPath) {
+    if (state.frame === "F2" && (isHomePracticeLink || invalidPatientLinkMessage)) {
+      if (window.location.pathname !== targetPath) {
+        window.history.replaceState(
+          { frame: state.frame },
+          "",
+          `${targetPath}${window.location.search}`
+        )
+      }
+      return
+    }
+    if (window.location.pathname !== targetPath || window.location.search.includes("mode=patient")) {
       window.history.pushState({ frame: state.frame }, "", targetPath)
     }
-  }, [state.frame, state.sealedRecord?.sessionId, hydratingRoute])
+  }, [
+    state.frame,
+    state.sealedRecord?.sessionId,
+    hydratingRoute,
+    isHomePracticeLink,
+    invalidPatientLinkMessage,
+  ])
 
   // Move focus to page heading when entering a new frame
   useEffect(() => {
@@ -388,6 +482,18 @@ export function App() {
       }
     },
     [audio, nextToken]
+  )
+
+  const handleCancelDoubtAudio = useCallback(() => {
+    audio.cancelOutput()
+  }, [audio])
+
+  const handleSpeakDoubt = useCallback(
+    async (text: string, locale: Locale) => {
+      audio.cancelOutput()
+      await audio.speakLocalPrompt(text, locale)
+    },
+    [audio]
   )
 
   const handleStopPrompt = useCallback(() => {
@@ -854,13 +960,44 @@ export function App() {
     setLiveInterim("")
     setLiveFinals("")
     setIsPlayingClip(false)
+    setHomePracticeTemplate(null)
+    setInvalidPatientLinkMessage(null)
     setExitPrompt(prev => ({ ...prev, open: false }))
+    if (typeof window !== "undefined" && window.location.search.includes("mode=patient")) {
+      window.history.replaceState(null, "", exitPrompt.targetFrame === "F1" ? "/" : "/console")
+    }
     dispatch({
       type: "DISCARD_DRAFT",
       targetFrame: exitPrompt.targetFrame,
       tab: exitPrompt.tab,
     })
   }, [audio, exitPrompt.tab, exitPrompt.targetFrame])
+
+  const exitHomePracticeToNurseDesk = useCallback(() => {
+    if (sampleAbortRef.current) {
+      sampleAbortRef.current.aborted = true
+      sampleAbortRef.current.resolve?.()
+      sampleAbortRef.current = null
+      setIsSubmittingSampleAudio(false)
+    }
+    audio.teardown()
+    audio.resetSessionBuffers()
+    setLiveInterim("")
+    setLiveFinals("")
+    setIsPlayingClip(false)
+    setExitPrompt(prev => ({ ...prev, open: false }))
+    setHomePracticeTemplate(null)
+    setInvalidPatientLinkMessage(null)
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", "/console")
+    }
+    const curFrame = stateRef.current.frame
+    if (curFrame === "F3" || curFrame === "F4" || curFrame === "F5" || curFrame === "F6") {
+      dispatch({ type: "DISCARD_DRAFT", targetFrame: "F2", tab: "LIVE" })
+    } else {
+      dispatch({ type: "OPEN_CONSOLE", tab: "LIVE" })
+    }
+  }, [audio])
 
   if (hydratingRoute) {
     return (
@@ -896,8 +1033,13 @@ export function App() {
           handoffTemplate={state.handoffTemplate}
           caseContext={state.caseContext}
           notice={state.notice}
+          isHomePracticeLink={isHomePracticeLink}
+          invalidPatientLinkMessage={invalidPatientLinkMessage}
           onSetTab={tab => dispatch({ type: "SET_CONSOLE_TAB", tab })}
           onSetViewRole={viewRole => dispatch({ type: "SET_VIEW_ROLE", viewRole })}
+          onExitHomePractice={exitHomePracticeToNurseDesk}
+          onSpeakDoubt={handleSpeakDoubt}
+          onCancelDoubtAudio={handleCancelDoubtAudio}
           onSetNurseIdDemo={value => dispatch({ type: "SET_NURSE_ID_DEMO", value })}
           onStartCaseInNurseDesk={(wardCase, template, notice) =>
             dispatch({
@@ -911,13 +1053,14 @@ export function App() {
           onHandoffCaseToPatient={(wardCase, template, notice) =>
             dispatch({ type: "HANDOFF_CASE_TO_PATIENT", wardCase, template, notice })
           }
-          onStartPatientHandoffRehearsal={template =>
+          onStartPatientHandoffRehearsal={template => {
+            audio.cancelOutput()
             dispatch({
               type: "START_PATIENT_HANDOFF_REHEARSAL",
               template,
               sessionId: generateSessionId(),
             })
-          }
+          }}
           onSelectTemplate={(template: Template) =>
             dispatch({
               type: "SELECT_TEMPLATE",
@@ -954,6 +1097,7 @@ export function App() {
           headingRef={headingRef}
           state={state}
           capabilities={capabilities}
+          isHomePracticeLink={isHomePracticeLink}
           onSelectSpeaker={(speaker: SpeakerTag) =>
             dispatch({
               type: "SET_SPEAKER",
@@ -969,7 +1113,8 @@ export function App() {
             })
           }
           onSetConsent={consented => dispatch({ type: "SET_SPEECH_CONSENT", consented })}
-          onStartPractice={() =>
+          onStartPractice={() => {
+            audio.cancelOutput()
             dispatch({
               type: "START_PRACTICE",
               capabilities: {
@@ -977,7 +1122,7 @@ export function App() {
                 speechRecognition: capabilities.speechRecognition,
               },
             })
-          }
+          }}
           onNurseHelp={() => {
             audio.teardown()
             audio.resetSessionBuffers()
@@ -990,6 +1135,15 @@ export function App() {
               dispatch({ type: "DISCARD_DRAFT", targetFrame: "F2", tab: state.originMode ?? state.consoleTab })
             }
           }}
+          onExitHomePractice={() => {
+            if (state.speaker !== null || state.speechConsent) {
+              requestDiscard("F2", "LIVE")
+            } else {
+              exitHomePracticeToNurseDesk()
+            }
+          }}
+          onSpeakDoubt={handleSpeakDoubt}
+          onCancelDoubtAudio={handleCancelDoubtAudio}
         />
         </>
       )}
@@ -1117,12 +1271,27 @@ export function App() {
           headingRef={headingRef}
           state={state}
           clinicianTakenOver={Boolean(state.sessionId && clinicianTakeoverSessionId === state.sessionId)}
+          isHomePracticeLink={isHomePracticeLink}
           storageAvailable={storageAvailable}
           storageError={storageError}
           isPlayingClip={isPlayingClip}
           onClinicianTakeover={() => {
             if (state.sessionId) setClinicianTakeoverSessionId(state.sessionId)
           }}
+          onRestartHomePractice={() => {
+            if (!homePracticeTemplate) return
+            audio.cancelOutput()
+            handleStopWav()
+            audio.resetSessionBuffers()
+            dispatch({
+              type: "RESTART_HOME_PRACTICE",
+              template: homePracticeTemplate,
+              sessionId: generateSessionId(),
+            })
+          }}
+          onExitHomePractice={exitHomePracticeToNurseDesk}
+          onSpeakDoubt={handleSpeakDoubt}
+          onCancelDoubtAudio={handleCancelDoubtAudio}
           onPlayClip={() =>
             state.draftClip && handlePlayWav(state.draftClip.wav, state.draftClip.meta.sha256)
           }

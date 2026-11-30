@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { AlertTriangle, CheckCircle2, Download, Eye, Home, Play, RefreshCw, ShieldAlert, Square } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Download, Eye, Home, Link2, Play, RefreshCw, ShieldAlert, Square } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { Button } from "@/components/ui/button"
 import {
@@ -12,9 +12,10 @@ import {
 } from "@/components/ui/dialog"
 import type { RehearsalState } from "../domain/machine"
 import { canExportFamilyCard, getFamilyCardFilename, renderFamilyCardBlob } from "../lib/dischargeCardCanvas"
+import { buildPatientShareUrl } from "../lib/patientShareLink"
 import { getReceiptFilename, getWavFilename, serializeReceiptJson, triggerBlobDownload } from "../storage"
 import { ClinicalStepper } from "./ClinicalStepper"
-import { formatReceiptKindLabel } from "./Dialogs"
+import { copyTextToClipboard, formatReceiptKindLabel } from "./Dialogs"
 import { TurnEvidenceCard } from "./EvidencePanels"
 import { useReportShellFrame } from "./ShellContinuity"
 
@@ -48,6 +49,8 @@ export function Frame7Receipt({
   const [cardBusy, setCardBusy] = useState(false)
   const [cardNote, setCardNote] = useState<string | null>(null)
   const [cardError, setCardError] = useState<string | null>(null)
+  const [linkNote, setLinkNote] = useState<string | null>(null)
+  const [linkError, setLinkError] = useState<string | null>(null)
   const previewTriggerRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
@@ -87,6 +90,14 @@ export function Frame7Receipt({
       setCardNote(null)
     }
   }, [canExportCard, record.sessionId])
+
+  useEffect(() => {
+    setLinkNote(null)
+    setLinkError(null)
+  }, [record.sessionId, verified])
+
+  const shareOrigin = typeof window !== "undefined" ? window.location.origin : ""
+  const shareUrl = verified && shareOrigin ? buildPatientShareUrl(shareOrigin, payload.template) : null
 
   // Single 3px semantic status rail at left; Emerald reserved strictly for verified LIVE_REHEARSAL
   const statusRailColor = !verified
@@ -149,6 +160,21 @@ export function Frame7Receipt({
     setCardOpen(open)
     if (!open) {
       requestAnimationFrame(() => previewTriggerRef.current?.focus())
+    }
+  }
+
+  const handleCopyPatientLink = async () => {
+    setLinkNote(null)
+    setLinkError(null)
+    if (!verified || !shareUrl) {
+      setLinkError("Patient link unavailable for this receipt.")
+      return
+    }
+    const copied = await copyTextToClipboard(shareUrl)
+    if (copied) {
+      setLinkNote("Patient link copied (no personal info)")
+    } else {
+      setLinkError("Could not copy patient link. Please copy manually.")
     }
   }
 
@@ -351,6 +377,17 @@ export function Frame7Receipt({
                       <span>Play reminder</span>
                     </Button>
                   ))}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!verified || shareUrl === null}
+                  onClick={() => void handleCopyPatientLink()}
+                  className="min-h-12 rounded-[var(--control-radius)] border-[#D8E2EF] bg-[#FFFFFF] px-4 font-semibold text-[#07164D] hover:bg-[#EEF4FF] disabled:opacity-45"
+                >
+                  <Link2 className="size-4" aria-hidden="true" />
+                  <span>Copy Patient Link</span>
+                </Button>
               </div>
 
               {storageUnavailable && (
@@ -366,9 +403,19 @@ export function Frame7Receipt({
                   {cardNote}
                 </p>
               )}
+              {linkNote && (
+                <p role="status" className="text-xs font-semibold text-[#0E3AD9]">
+                  {linkNote}
+                </p>
+              )}
               {cardError && (
                 <p role="alert" className="border-l-4 border-[#DC2626] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#07164D]">
                   {cardError}
+                </p>
+              )}
+              {linkError && (
+                <p role="alert" className="border-l-4 border-[#DC2626] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#07164D]">
+                  {linkError}
                 </p>
               )}
             </div>

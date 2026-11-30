@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Archive, ArrowLeft, ArrowRight, BookOpen, ClipboardList, Download, Droplets, Mic, Pill, Plus, ShieldCheck, Stethoscope, Trash2, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { CaseContext, Preset, Template, TemplateId, ViewRole } from "../domain/contracts"
+import type { CaseContext, Locale, Preset, Template, TemplateId, ViewRole } from "../domain/contracts"
 import { SEED } from "../domain/parser"
 import { cn } from "@/lib/utils"
 import { listWardCases, triggerBlobDownload, type WardCaseRecord } from "../storage"
@@ -22,6 +22,7 @@ import {
 } from "./CustomCardDialog"
 import { DictionaryDialog, SavedReceiptsDialog, WardCasesDialog } from "./Dialogs"
 import { NurseMotionButton } from "./NurseMotionPrimitives"
+import { PatientDoubtsDrawer } from "./PatientDoubtsDrawer"
 import { useReportShellFrame } from "./ShellContinuity"
 import { WisprParserSandbox } from "./WisprParserSandbox"
 
@@ -97,8 +98,13 @@ export function Frame2Console({
   handoffTemplate,
   caseContext,
   notice,
+  isHomePracticeLink = false,
+  invalidPatientLinkMessage = null,
   onSetTab,
   onSetViewRole,
+  onExitHomePractice,
+  onSpeakDoubt,
+  onCancelDoubtAudio,
   onSetNurseIdDemo,
   onStartCaseInNurseDesk,
   onHandoffCaseToPatient,
@@ -116,8 +122,13 @@ export function Frame2Console({
   handoffTemplate: Template | null
   caseContext: CaseContext
   notice: string | null
+  isHomePracticeLink?: boolean
+  invalidPatientLinkMessage?: string | null
   onSetTab: (tab: "LIVE" | "EVALUATOR") => void
   onSetViewRole: (viewRole: ViewRole) => void
+  onExitHomePractice?: () => void
+  onSpeakDoubt?: (text: string, locale: Locale) => Promise<void>
+  onCancelDoubtAudio?: () => void
   onSetNurseIdDemo: (value: string) => void
   onStartCaseInNurseDesk: (
     wardCase: WardCaseRecord,
@@ -161,6 +172,7 @@ export function Frame2Console({
   useReportShellFrame("F2")
 
   useEffect(() => {
+    if (isHomePracticeLink || invalidPatientLinkMessage) return
     let active = true
     listWardCases().then(res => {
       if (active) setWardCases(res.cases)
@@ -168,7 +180,7 @@ export function Frame2Console({
     return () => {
       active = false
     }
-  }, [])
+  }, [isHomePracticeLink, invalidPatientLinkMessage])
 
   const handleCasesChange = (open: boolean) => {
     setCasesOpen(open)
@@ -352,11 +364,23 @@ export function Frame2Console({
               <Button
                 type="button"
                 variant="ghost"
-                aria-label="Return to Nurse Desk"
-                onClick={() => onSetViewRole("NURSE")}
+                aria-label={
+                  isHomePracticeLink || invalidPatientLinkMessage
+                    ? "Exit home practice"
+                    : "Return to Nurse Desk"
+                }
+                onClick={() => {
+                  if ((isHomePracticeLink || invalidPatientLinkMessage) && onExitHomePractice) {
+                    onExitHomePractice()
+                    return
+                  }
+                  onSetViewRole("NURSE")
+                }}
                 className="min-h-12 rounded-[var(--control-radius)] px-3 text-sm font-semibold text-[#07164D]/80 hover:bg-[#EEF4FF] hover:text-[#07164D]"
               >
-                Clinician Exit
+                {isHomePracticeLink || invalidPatientLinkMessage
+                  ? "Exit home practice"
+                  : "Clinician Exit"}
               </Button>
             ) : (
               <NurseMotionButton
@@ -430,7 +454,38 @@ export function Frame2Console({
             <WisprParserSandbox />
           </div>
         ) : viewRole === "PATIENT" ? (
-          assignedPatientTemplate ? (
+          invalidPatientLinkMessage ? (
+            <div className="space-y-6">
+              <div className="relative pb-3">
+                <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
+                  Patient link unavailable
+                </h1>
+                <span
+                  aria-hidden="true"
+                  className="nurse-heading-rule pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-[#07164D]"
+                />
+              </div>
+
+              <section
+                aria-label="Invalid patient link"
+                className="surface-sheet space-y-4 p-6 sm:p-8"
+              >
+                <div
+                  role="alert"
+                  className="rounded-[var(--control-radius)] border border-[#D8E2EF] border-l-4 border-l-[#DC2626] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#07164D]"
+                >
+                  {invalidPatientLinkMessage}
+                </div>
+                <NurseMotionButton
+                  type="button"
+                  onClick={() => (onExitHomePractice ? onExitHomePractice() : onSetViewRole("NURSE"))}
+                  className="primary-action min-h-12 rounded-[var(--control-radius)] px-5 font-bold"
+                >
+                  Return to Nurse Desk
+                </NurseMotionButton>
+              </section>
+            </div>
+          ) : assignedPatientTemplate ? (
             <div className="space-y-6">
               <div className="relative pb-3">
                 <h1 ref={headingRef} tabIndex={-1} className="nurse-h1 text-[#07164D] outline-none">
@@ -459,6 +514,12 @@ export function Frame2Console({
                   <div className="h-full w-24 bg-[#0E3AD9]" />
                 </div>
                 <div className="space-y-5 p-6 sm:p-8">
+                  {isHomePracticeLink && (
+                    <div className="inline-flex items-center rounded-[var(--radius-inset)] border border-[#0E3AD9]/25 bg-[#EEF4FF] px-2.5 py-1 text-xs font-bold text-[#0E3AD9]">
+                      Home re-practice · Non-PHI card
+                    </div>
+                  )}
+
                   {(caseContext.bedCaseLabel || caseContext.treatingDoctorDemo || caseContext.dischargeDate) && (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[var(--radius-inset)] border border-[#D8E2EF] bg-[#EEF4FF] px-4 py-2.5 text-sm font-semibold text-[#07164D]">
                       {caseContext.bedCaseLabel && <span>{caseContext.bedCaseLabel}</span>}
@@ -504,7 +565,7 @@ export function Frame2Console({
                     </div>
                   </dl>
 
-                  <div className="pt-1">
+                  <div className="action-row flex flex-wrap items-center gap-3 pt-1">
                     <NurseMotionButton
                       type="button"
                       onClick={() => onStartPatientHandoffRehearsal(assignedPatientTemplate)}
@@ -513,6 +574,12 @@ export function Frame2Console({
                     >
                       Start teach-back
                     </NurseMotionButton>
+                    <PatientDoubtsDrawer
+                      card={assignedPatientTemplate}
+                      onSpeakText={onSpeakDoubt}
+                      onCancelAudio={onCancelDoubtAudio}
+                      triggerClassName="min-h-12 rounded-[var(--control-radius)] px-4"
+                    />
                   </div>
                 </div>
               </section>
@@ -535,6 +602,9 @@ export function Frame2Console({
               >
                 <p className="text-base font-semibold leading-[1.5] text-[#07164D]">
                   Open Ward Cases from Nurse Desk and choose Hand to Patient to assign a discharge card before starting patient practice.
+                </p>
+                <p className="text-sm font-medium text-[#07164D]/80">
+                  Shared ward device: Nurse taps Hand to Patient — or open a Nurse-shared Patient Link on the patient&apos;s own phone.
                 </p>
                 <NurseMotionButton
                   type="button"
