@@ -155,7 +155,7 @@ const BIOMARKER_LEVEL_QUALIFIERS = new Set([
   "नॉर्मल", "नारमल", "बढ", "बढा", "बढी", "बढे", "घट", "घटा", "घटी", "गिर", "गिरा", "गिरे",
 ])
 const LABEL_CHECK_VERBS = new Set([
-  "पढना", "पढकर", "देखना", "देखकर", "मिलाना", "मिलाकर", "जांचना",
+  "पढना", "पढकर", "पढूंगा", "देखना", "देखकर", "देखूंगा", "मिलाना", "मिलाकर", "मिलाऊंगा", "जांचना",
   "padhna", "padhkar", "dekhna", "dekhkar", "milana",
 ])
 const OBLIGATION_MODALS = new Set([
@@ -471,10 +471,8 @@ const CANONICAL_TOKEN_MAP: Record<string, string> = {
   "ड्राप्स": "ड्रॉप",
   "ड्रोप": "ड्रॉप",
   "ड्रोप्स": "ड्रॉप",
-  "आइड्रॉप": "ड्रॉप",
-  "आईड्रॉप": "ड्रॉप",
-  "आइड्रॉप्स": "ड्रॉप",
-  "आईड्रॉप्स": "ड्रॉप",
+  "डेली": "daily",
+  "लैबल": "लेबल",
   "कैपसूल": "कैप्सूल",
   "केप्सूल": "कैप्सूल",
   "केपसूल": "कैप्सूल",
@@ -493,6 +491,7 @@ const DAY_SCOPE_SINGLE = new Set([
   "रोज",
   "रोजाना",
   "प्रतिदिन",
+  "डेली",
   "daily",
 ])
 const DAY_SCOPE_PAIRS = new Set([
@@ -532,6 +531,8 @@ const DAILY_FREQ_UNITS = new Set([
   "बार",
   "दफा",
   "टाम",
+  "टाइम",
+  "वक्त",
 ])
 
 const CLINICIAN_HONORIFICS = new Set(["ji", "जी", "sahab", "साहब", "saab", "साब"])
@@ -554,6 +555,8 @@ const LOCATIVE_BEFORE_PAR = new Set([
   "पट्टी",
   "पर्ची",
   "समय",
+  "टाइम",
+  "वक्त",
 ])
 
 const HARMLESS_WORDS = new Set([
@@ -571,7 +574,10 @@ const HARMLESS_WORDS = new Set([
   "kar", "karo", "karenge", "karna", "karni", "karne", "karen", "kariye", "karwana",
   "karungi", "karunga", "rakhungi", "rakhna", "rakhni", "rahna", "raha", "rahi",
   "toh", "to", "hi", "bhi", "bilkul", "zaroor", "zarur", "sabhi",
-  "है", "हैं", "हो", "होगा", "होगी", "होंगे", "था", "थी", "थे", "सब", "अब", "तो", "ही", "भी", "बिल्कुल", "ज़रूर", "जरूर",
+  "है", "हैं", "हूं", "हो", "होगा", "होगी", "होंगे", "था", "थी", "थे", "सब", "अब", "तो", "ही", "भी", "बिल्कुल", "ज़रूर", "जरूर",
+  "hoon", "hun",
+  "अगर", "यदि", "हमेशा", "फिर", "तब", "यानी", "मतलब", "अच्छा", "कृपया", "प्लीज", "तरह",
+  "agar", "yadi", "hamesha", "phir", "fir", "tab", "yaani", "yani", "matlab", "achha", "accha", "kripya", "kripaya", "tarah",
   "ghar", "dawa", "dawai", "dava", "davai", "medicine", "दवा", "दवाई", "घर",
   "a", "an", "in", "at", "on", "of", "with", "for", "by", "from", "will", "shall", "would",
   "should", "can", "could", "am", "are", "i", "my", "this", "that", "it", "then", "please",
@@ -614,6 +620,219 @@ const NUKTA_CONSONANT_MAP: Record<string, string> = {
 
 const BIDI_OVERRIDE_RE = /[\u202a-\u202e\u2066-\u2069]/
 
+const HALF_DOSE_CONFUSABLES = new Set(["आदि", "आदी", "आधि", "आदे", "aadi"])
+const HALF_DOSE_FOLLOWING_UNITS = new Set([
+  "गोली", "गोलियां", "गोलियाँ", "टेबलेट", "दवाई", "दवा", "डोज", "चम्मच",
+  "पफ", "बूंद", "बूंदें", "ड्रॉप", "कैप्सूल",
+  "tablet", "tablets", "goli", "goliyaan", "goliyan", "pill", "pills",
+  "dose", "spoon", "spoons", "puff", "puffs", "drop", "drops", "dawai",
+  "dawa", "chammach", "capsule", "capsules",
+])
+
+/**
+ * Words that MUST NEVER be phonetically folded or fuzzy-matched:
+ * numbers/quantities, negators, clinical opposites, schedule nouns,
+ * pronouns/particles, courtesy tokens, and contextual confusables.
+ */
+const PHONETIC_SAFETY_EXCLUSIONS = new Set([
+  // Numbers & quantities
+  "एक", "दो", "तीन", "चार", "पांच", "छह", "छे", "सात", "आठ", "नौ", "दस",
+  "आधा", "आधी", "पूरी", "पूरा", "चौथाई", "पाव", "दोनों", "सिर्फ",
+  // Negators & prohibition verbs
+  "नहीं", "नही", "मत", "न", "ना", "बंद", "बन्द", "मना", "बिना", "बगैर",
+  "छोड", "रोक", "अवॉइड", "बचना", "टालना", "परहेज",
+  // Clinical opposites & temporal/food anchors
+  "पहले", "पहला", "पहली", "बाद", "सुबह", "दोपहर", "रात",
+  "खाली", "भरा", "भरी", "भरे", "नया", "नई", "नये", "पुराना", "पुरानी",
+  "अभी", "कल", "कम", "ज्यादा", "ऊपर", "नीचे",
+  // Function words, pronouns, conjunctions, reporting & courtesy tokens
+  "मैं", "में", "हैं", "है", "से", "को", "के", "का", "की", "तो", "और", "ओर",
+  "या", "पर", "लेकिन", "मगर", "अथवा", "एवं", "जी", "हां", "बेटा", "बेटी",
+  "ठीक", "समझ", "गया", "गई", "गए", "आया", "आई", "आए", "कौन", "कैसे", "कैसा",
+  "कोई", "कुछ", "क्या", "कब", "कहा", "कही", "बोला", "बोली", "बोले",
+  "होता", "होती", "होते", "पढा", "पढी", "लिए", "अपना", "अपनी", "अपने",
+  "मेरा", "मेरी", "मेरे", "तुम", "तुम्हारा", "उनका", "उनकी", "उनके",
+  "खाना", "खाने", "पकाना",
+  // Context-guarded confusables
+  "आदि", "आदी", "आधि", "आदे", "लेवल", "लैवल",
+])
+
+/** Fold long vowels & sibilants purely inside phonetic keys/compound matchers (never on raw text). */
+function foldPhoneticCharsOnly(foldedDevanagari: string): string {
+  let out = ""
+  for (let i = 0; i < foldedDevanagari.length; i++) {
+    const ch = foldedDevanagari[i]
+    if (ch === "\u0940") out += "\u093f"       // ी -> ि
+    else if (ch === "\u0908") out += "\u0907"  // ई -> इ
+    else if (ch === "\u0942") out += "\u0941"  // ू -> ु
+    else if (ch === "\u090a") out += "\u0909"  // ऊ -> उ
+    else if (ch === "\u0948") out += "\u0947"  // ै -> े
+    else if (ch === "\u0910") out += "\u090f"  // ऐ -> ए
+    else if (ch === "\u094c") out += "\u094b"  // ौ -> ो
+    else if (ch === "\u0914") out += "\u0913"  // औ -> ओ
+    else if (ch === "\u0936" || ch === "\u0937") out += "\u0938" // श/ष -> स
+    else out += ch
+  }
+  return out
+}
+
+/**
+ * Pure algorithmic Indic phonetic key for Devanagari clinical vocabulary tokens (`length >= 3`):
+ * NFC + nukta strip + chandrabindu->anusvara + vowel-length folding + sibilant folding.
+ * Never folds numbers, negators, or clinical opposites (returns "" on excluded/short/non-Devanagari tokens).
+ */
+export function indicPhoneticKey(rawToken: string): string {
+  if (typeof rawToken !== "string") return ""
+  const folded = foldIndicOrthography(rawToken).trim()
+  if (!folded || folded.length < 3 || !/^[\u0900-\u097f]+$/.test(folded)) {
+    return ""
+  }
+  if (PHONETIC_SAFETY_EXCLUSIONS.has(folded)) {
+    return ""
+  }
+  return foldPhoneticCharsOnly(folded)
+}
+
+export type HindiVerbConcept =
+  | "ask"
+  | "read"
+  | "look"
+  | "verify"
+  | "take"
+  | "eat"
+  | "instill"
+  | "rinse"
+  | "rub"
+  | "hold"
+  | "wait"
+
+export interface HindiVerbStemMatch {
+  concept: HindiVerbConcept
+  canonical: string
+  root: string
+}
+
+const CONSONANT_VERB_STEMS: ReadonlyArray<{
+  roots: readonly string[]
+  concept: HindiVerbConcept
+  baseCanon: string
+  futureCanon: string
+  requireSuffix?: boolean
+}> = [
+  { roots: ["पूछ", "पुछ"], concept: "ask", baseCanon: "पूछना", futureCanon: "पूछूंगा" },
+  { roots: ["पढ"], concept: "read", baseCanon: "पढना", futureCanon: "पढूंगा" },
+  { roots: ["देख"], concept: "look", baseCanon: "देखना", futureCanon: "देखूंगा" },
+  { roots: ["डाल"], concept: "instill", baseCanon: "डालना", futureCanon: "डालूंगा" },
+  { roots: ["रगड"], concept: "rub", baseCanon: "रगडना", futureCanon: "रगडूंगा" },
+  { roots: ["मल"], concept: "rub", baseCanon: "मलना", futureCanon: "मलूंगा", requireSuffix: true },
+  { roots: ["रोक"], concept: "hold", baseCanon: "रोकना", futureCanon: "रोकूंगा" },
+  { roots: ["रुक"], concept: "wait", baseCanon: "रुकना", futureCanon: "रुकूंगा" },
+  { roots: ["छोड"], concept: "hold", baseCanon: "छोडना", futureCanon: "छोडूंगा" },
+  { roots: ["धुल"], concept: "rinse", baseCanon: "धोना", futureCanon: "धोऊंगा", requireSuffix: true },
+]
+
+const CONSONANT_FUTURE_SUFFIXES: readonly string[] = [
+  "ूंगा", "ूंगी", "ुंगा", "ुंगी", "ेंगे", "ेंगी",
+]
+
+const CONSONANT_BASE_SUFFIXES: readonly string[] = [
+  "ना", "नी", "नि", "ने",
+  "िए", "िये", "ीए", "ीये", "ें", "ो",
+  "कर", "के",
+  "ता", "ती", "ति", "ते",
+]
+
+const NON_VERB_STAYS_EXACT = new Set([
+  "लिए", "खाना", "खाने", "खाकर", "खाके", "खाया", "खाई", "खाए", "मिला",
+  "पढा", "पढी", "पढे", "पूछा", "पूछी",
+])
+
+/**
+ * Algorithmic Hindi clinical verb stem + inflectional morphology matcher.
+ * Covers infinitive/obligation (-ना/-नी/-ने), future (-ूंगा/-ूंगी/-ेंगे/-ेंगी),
+ * polite imperative (-िए/-िये/-ें/-ो), participial (-कर/-के), and habitual (-ता/-ती/-ते).
+ */
+export function matchHindiVerbStem(rawToken: string): HindiVerbStemMatch | null {
+  if (typeof rawToken !== "string") return null
+  const folded = foldIndicOrthography(rawToken).trim()
+  if (!folded || !/^[\u0900-\u097f]+$/.test(folded)) return null
+  if (NON_VERB_STAYS_EXACT.has(folded)) return null
+
+  for (const spec of CONSONANT_VERB_STEMS) {
+    for (const r of spec.roots) {
+      if (!folded.startsWith(r)) continue
+      const suffix = folded.slice(r.length)
+      if (!suffix) {
+        if (spec.requireSuffix) continue
+        return { concept: spec.concept, canonical: spec.baseCanon, root: spec.roots[0] }
+      }
+      if (CONSONANT_FUTURE_SUFFIXES.includes(suffix)) {
+        return { concept: spec.concept, canonical: spec.futureCanon, root: spec.roots[0] }
+      }
+      if (CONSONANT_BASE_SUFFIXES.includes(suffix)) {
+        return { concept: spec.concept, canonical: spec.baseCanon, root: spec.roots[0] }
+      }
+    }
+  }
+
+  // Stem ले (take): भविष्य (लूंगा/लूंगी/लेंगे/लेंगी/लुंगा/लुंगी), आज्ञार्थ (लो/लीजिए/लीजिये), अनिश्चित/कृदंत (लेना/नी/ने/कर/के/ता/ती/ते/लें/ले)
+  if (/^ल(?:ूंगा|ूंगी|ुंगा|ुंगी|ेंगे|ेंगी)$/.test(folded)) {
+    return { concept: "take", canonical: "लूंगा", root: "ले" }
+  }
+  if (/^(?:ले(?:ना|नी|नि|ने|कर|के|ता|ती|ति|ते|ं)?|ल(?:ो|[ीि]ज[िी]ए|[ीि]ज[िी]ये))$/.test(folded)) {
+    return { concept: "take", canonical: "लेना", root: "ले" }
+  }
+
+  // Stem खा (eat/take): preserve खाना (noun/contextual guard), खाने (noun), खाकर/खाके (meal phrase)
+  if (/^खा(?:ऊंगा|ऊंगी|उंगा|उंगी|एंगे|एंगी|येंगे|येंगी)$/.test(folded)) {
+    return { concept: "eat", canonical: "खाऊंगा", root: "खा" }
+  }
+  if (/^खा(?:नी|नि|एं|यें|इए|इये|ओ|ता|ती|ति|ते)?$/.test(folded)) {
+    return { concept: "eat", canonical: "खानी", root: "खा" }
+  }
+
+  // Stem धो (rinse): also accepts vowel-slip धौ
+  if (/^ध[ोौ](?:ऊंगा|ऊंगी|उंगा|उंगी|एंगे|एंगी|येंगे|येंगी)$/.test(folded)) {
+    return { concept: "rinse", canonical: "धोऊंगा", root: "धो" }
+  }
+  if (/^ध[ोौ](?:ना|नी|नि|ने|एं|यें|इए|इये|ओ|कर|के|ता|ती|ति|ते)?$/.test(folded)) {
+    return { concept: "rinse", canonical: "धोना", root: "धो" }
+  }
+
+  // Stem मिला (verify): bare मिला ("got/received") excluded
+  if (/^मिला(?:ऊंगा|ऊंगी|उंगा|उंगी|एंगे|एंगी|येंगे|येंगी)$/.test(folded)) {
+    return { concept: "verify", canonical: "मिलाऊंगा", root: "मिला" }
+  }
+  if (/^मिला(?:ना|नी|नि|ने|एं|यें|इए|इये|ओ|कर|के|ता|ती|ति|ते)$/.test(folded)) {
+    return { concept: "verify", canonical: "मिलाना", root: "मिला" }
+  }
+
+  return null
+}
+
+// Populated once after VALIDATED_SEED & SUPPLEMENTAL_PHRASES initialize
+const PHONETIC_VOCAB_MAP = new Map<string, string>()
+const AMBIGUOUS_PHONETIC_KEYS = new Set<string>()
+let PHONETIC_VOCAB_READY = false
+
+function registerPhoneticVocabWord(word: string): void {
+  const folded = foldIndicOrthography(word).trim()
+  if (!folded || folded.length < 3 || !/^[\u0900-\u097f]+$/.test(folded)) return
+  if (PHONETIC_SAFETY_EXCLUSIONS.has(folded) || HARMLESS_WORDS.has(folded)) return
+  if (BIOMARKER_LEVEL_QUALIFIERS.has(folded)) return
+  const canonicalTarget = CANONICAL_TOKEN_MAP[folded] ?? folded
+  if (PHONETIC_SAFETY_EXCLUSIONS.has(canonicalTarget) || HARMLESS_WORDS.has(canonicalTarget)) return
+  const key = indicPhoneticKey(canonicalTarget)
+  if (!key || AMBIGUOUS_PHONETIC_KEYS.has(key)) return
+  const existing = PHONETIC_VOCAB_MAP.get(key)
+  if (!existing) {
+    PHONETIC_VOCAB_MAP.set(key, canonicalTarget)
+  } else if (existing !== canonicalTarget) {
+    PHONETIC_VOCAB_MAP.delete(key)
+    AMBIGUOUS_PHONETIC_KEYS.add(key)
+  }
+}
+
 /**
  * Layer 1 character-level Indic orthography folding:
  * NFC, zero-width stripping, nukta removal/mapping, Devanagari digit folding,
@@ -651,12 +870,36 @@ function foldIndicOrthography(value: string): string {
   return out
 }
 
-/** Normalize a token string canonically across Layers 1 and 2 (orthography + whitelisted spelling/verb parity). */
+/** Normalize a token string canonically across Layers 1 and 2 (orthography + verb stemmer + phonetic key fallback). */
 function normalizeText(value: string): string {
-  const lower = foldIndicOrthography(value).toLowerCase()
+  const folded = foldIndicOrthography(value)
+  const lower = folded.toLowerCase()
   if (lower === "\u00bd") return "0.5"
   if (lower === "\u00bc") return "0.25"
-  return CANONICAL_TOKEN_MAP[lower] ?? lower
+  const mapped = CANONICAL_TOKEN_MAP[lower]
+  if (mapped !== undefined) return mapped
+
+  // Stage 2: Algorithmic Hindi clinical verb stemmer (NON_VERB_STAYS_EXACT guards खाना/खाने/खाकर/लिए/पढा/मिला)
+  const stemMatch = matchHindiVerbStem(folded)
+  if (stemMatch) {
+    return stemMatch.canonical
+  }
+
+  // Keep hard safety exclusions strictly untouched by phonetic fallback
+  if (PHONETIC_SAFETY_EXCLUSIONS.has(lower) || HARMLESS_WORDS.has(lower)) {
+    return lower
+  }
+
+  // Stage 1: Algorithmic Devanagari phonetic vocabulary lookup (when not exact clinical word)
+  if (PHONETIC_VOCAB_READY && /^[\u0900-\u097f]+$/.test(folded) && folded.length >= 3) {
+    const pKey = indicPhoneticKey(folded)
+    if (pKey) {
+      const target = PHONETIC_VOCAB_MAP.get(pKey)
+      if (target) return target
+    }
+  }
+
+  return lower
 }
 
 interface Token {
@@ -708,13 +951,134 @@ function hasBiomarkerContextForLevel(
   return false
 }
 
-function resolveBiomarkerSafeLevelInTokens(tokens: Token[], separators: string[]): void {
-  const norms = tokens.map(t => t.norm)
-  for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i].norm === "लेवल" && !hasBiomarkerContextForLevel(norms, separators, i)) {
-      tokens[i].norm = "लेबल"
+const PERFECTIVE_EATEN_AUX = new Set([
+  "लिया", "ली", "लिए", "चुका", "चुकी", "चुके", "liya", "li", "liye", "chuka", "chuki", "chuke",
+])
+
+function resolveContextualTokens(tokens: Token[], separators: string[]): void {
+  // 0. Perfective meal guard: "नाश्ता खा लिया" / "खाना खा लिया" means already ate (food), not take-dose
+  for (let i = 0; i < tokens.length - 1; i++) {
+    const foldedRaw = foldIndicOrthography(tokens[i].raw)
+    if (foldedRaw !== "खा") continue
+    if (!isPhraseGlueSeparator(separators[i + 1] ?? "")) continue
+    if (PERFECTIVE_EATEN_AUX.has(tokens[i + 1].norm)) {
+      tokens[i].norm = "खाना"
     }
   }
+  // 1. Half-dose confusable guard: आदि/आदी/आधि/आदे/aadi -> आधी ONLY before a dosage unit
+  for (let i = 0; i < tokens.length - 1; i++) {
+    if (!HALF_DOSE_CONFUSABLES.has(tokens[i].norm)) continue
+    if (!isPhraseGlueSeparator(separators[i + 1] ?? "")) continue
+    if (HALF_DOSE_FOLLOWING_UNITS.has(tokens[i + 1].norm)) {
+      tokens[i].norm = "आधी"
+    }
+  }
+  // 2. Biomarker guard for लेवल / लैवल: exclude शुगर/बीपी/ऑक्सीजन लेवल from becoming लेबल
+  const norms = tokens.map(t => t.norm)
+  for (let i = 0; i < tokens.length; i++) {
+    const n = tokens[i].norm
+    if ((n === "लेवल" || n === "लैवल") && !hasBiomarkerContextForLevel(norms, separators, i)) {
+      tokens[i].norm = "लेबल"
+    } else if (n === "लेबल" && tokens[i].raw === "लैबल" && hasBiomarkerContextForLevel(norms, separators, i)) {
+      tokens[i].norm = "लेवल"
+    }
+  }
+}
+
+function findDevanagariSplitOffset(
+  rawWord: string,
+  approxPrefixLen: number,
+  tailFirstChars: string
+): number {
+  let nonMark = 0
+  const nfc = rawWord.normalize("NFC")
+  for (let i = 0; i < nfc.length; i++) {
+    const ch = nfc[i]
+    const code = ch.charCodeAt(0)
+    if (code === 0x200c || code === 0x200d || code === 0x093c) continue
+    if (i > 0 && nonMark >= approxPrefixLen && tailFirstChars.includes(ch)) {
+      // Map back safely to rawWord offset when rawWord equals NFC length, else clamp
+      return Math.min(rawWord.length - 1, Math.max(1, i))
+    }
+    nonMark += 1
+  }
+  return Math.max(1, Math.min(rawWord.length - 1, approxPrefixLen))
+}
+
+function splitIndicCompoundWord(
+  rawWord: string
+): Array<{ text: string; offsetStart: number; offsetEnd: number }> | null {
+  if (rawWord.length < 5) return null
+  const foldedLower = foldIndicOrthography(rawWord).toLowerCase()
+  const phon = /^[\u0900-\u097f]+$/.test(foldedLower) ? foldPhoneticCharsOnly(foldedLower) : ""
+
+  if (phon) {
+    let tailIdx = -1
+    let firstText = ""
+    let secondText = ""
+    if (/^खालिपेट$/.test(phon)) {
+      tailIdx = findDevanagariSplitOffset(rawWord, 4, "प")
+      firstText = "खाली"
+      secondText = "पेट"
+    } else if (/^भुखेपेट$/.test(phon)) {
+      tailIdx = findDevanagariSplitOffset(rawWord, 4, "प")
+      firstText = "भूखे"
+      secondText = "पेट"
+    } else if (/^एकसाथ$/.test(phon)) {
+      tailIdx = findDevanagariSplitOffset(rawWord, 2, "स")
+      firstText = "एक"
+      secondText = "साथ"
+    } else if (/^दोबार$/.test(phon)) {
+      tailIdx = findDevanagariSplitOffset(rawWord, 2, "ब")
+      firstText = "दो"
+      secondText = "बार"
+    } else if (/^तिनबार$/.test(phon)) {
+      tailIdx = findDevanagariSplitOffset(rawWord, 3, "ब")
+      firstText = "तीन"
+      secondText = "बार"
+    } else if (/^खानाखाने$/.test(phon)) {
+      tailIdx = findDevanagariSplitOffset(rawWord, 4, "ख")
+      firstText = "खाना"
+      secondText = "खाने"
+    } else if (/^सुबहसाम$/.test(phon)) {
+      tailIdx = findDevanagariSplitOffset(rawWord, 4, "शषस")
+      firstText = "सुबह"
+      secondText = "शाम"
+    } else if (/^आ[इई]ड्र[ॉाो]प(?:्स)?$/.test(foldedLower)) {
+      tailIdx = findDevanagariSplitOffset(rawWord, 2, "ड")
+      firstText = "आई"
+      secondText = foldedLower.slice(2)
+    }
+
+    if (tailIdx > 0 && tailIdx < rawWord.length) {
+      return [
+        { text: firstText, offsetStart: 0, offsetEnd: tailIdx },
+        { text: secondText, offsetStart: tailIdx, offsetEnd: rawWord.length },
+      ]
+    }
+  }
+
+  const romanSplits: Record<string, [string, string, number]> = {
+    khalipet: ["khali", "pet", 5],
+    khaali_pet: ["khaali", "pet", 6],
+    bhookhepet: ["bhookhe", "pet", 7],
+    eksaath: ["ek", "saath", 2],
+    eksath: ["ek", "sath", 2],
+    dobaar: ["do", "baar", 2],
+    teenbaar: ["teen", "baar", 4],
+    khanakhane: ["khana", "khane", 5],
+    subahshaam: ["subah", "shaam", 5],
+    eyedrop: ["eye", "drop", 3],
+    eyedrops: ["eye", "drops", 3],
+  }
+  const rMatch = romanSplits[foldedLower]
+  if (rMatch && rMatch[2] < rawWord.length) {
+    return [
+      { text: rMatch[0], offsetStart: 0, offsetEnd: rMatch[2] },
+      { text: rMatch[1], offsetStart: rMatch[2], offsetEnd: rawWord.length },
+    ]
+  }
+  return null
 }
 
 function isObligationKhanaTakeVerb(
@@ -766,35 +1130,12 @@ export function normalizeIndicUtterance(raw: string): string {
   }
   const folded = foldIndicOrthography(raw).replace(/\s+/g, " ").trim()
   if (!folded) return ""
-  const matches: Array<{ start: number; end: number; norm: string }> = []
-  TOKEN_RE.lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = TOKEN_RE.exec(folded)) !== null) {
-    matches.push({
-      start: match.index,
-      end: match.index + match[0].length,
-      norm: normalizeText(match[0]),
-    })
-  }
-  if (matches.length === 0) return folded
+  const { tokens, separators } = tokenize(folded)
+  if (tokens.length === 0) return folded
 
-  const norms = matches.map(m => m.norm)
-  const seps: string[] = new Array(matches.length + 1)
-  seps[0] = folded.slice(0, matches[0].start)
-  for (let i = 1; i < matches.length; i++) {
-    seps[i] = folded.slice(matches[i - 1].end, matches[i].start)
-  }
-  seps[matches.length] = folded.slice(matches[matches.length - 1].end)
-
-  for (let i = 0; i < matches.length; i++) {
-    if (matches[i].norm === "लेवल" && !hasBiomarkerContextForLevel(norms, seps, i)) {
-      matches[i].norm = "लेबल"
-    }
-  }
-
-  let out = seps[0]
-  for (let i = 0; i < matches.length; i++) {
-    out += matches[i].norm + seps[i + 1]
+  let out = separators[0]
+  for (let i = 0; i < tokens.length; i++) {
+    out += tokens[i].norm + separators[i + 1]
   }
   return out
 }
@@ -810,6 +1151,35 @@ function tokenize(raw: string): { tokens: Token[]; separators: string[] } {
     const start = match.index
     const text = match[0]
     const end = start + text.length
+    const splitPieces = splitIndicCompoundWord(text)
+    if (splitPieces && splitPieces.length > 1) {
+      let pushedAny = false
+      for (let pIdx = 0; pIdx < splitPieces.length; pIdx++) {
+        const piece = splitPieces[pIdx]
+        const norm = normalizeText(piece.text)
+        if (!norm) continue
+        if (!pushedAny) {
+          separators.push(pendingSep + raw.slice(lastEnd, start))
+          pendingSep = ""
+          pushedAny = true
+        } else {
+          separators.push(" ")
+        }
+        tokens.push({
+          raw: raw.slice(start + piece.offsetStart, start + piece.offsetEnd),
+          norm,
+          start: start + piece.offsetStart,
+          end: start + piece.offsetEnd,
+          index: tokens.length,
+        })
+      }
+      if (!pushedAny) {
+        pendingSep += raw.slice(lastEnd, end)
+      }
+      lastEnd = end
+      continue
+    }
+
     const norm = normalizeText(text)
     if (!norm) {
       pendingSep += raw.slice(lastEnd, end)
@@ -828,7 +1198,7 @@ function tokenize(raw: string): { tokens: Token[]; separators: string[] } {
     lastEnd = end
   }
   separators.push(pendingSep + raw.slice(lastEnd))
-  resolveBiomarkerSafeLevelInTokens(tokens, separators)
+  resolveContextualTokens(tokens, separators)
   return { tokens, separators }
 }
 
@@ -1001,7 +1371,7 @@ for (const list of PHRASE_INDEX.values()) {
 const SUPPLEMENTAL_PHRASES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["after_food", [
     "खाना खाने के बाद", "खान के बाद", "khana khane ke baad", "khana khane ke bad", "khane ke bad",
-    "खाना खाकर", "खाना खाके", "khana khake", "khana khakar",
+    "खाना खाकर", "खाना खाके", "खाना खा के", "khana khake", "khana khakar",
     "नाश्ते के बाद", "नाश्ता करने के बाद", "नाश्ता के बाद", "नाश्ता करके",
   ]],
   ["before_food", [
@@ -1009,10 +1379,14 @@ const SUPPLEMENTAL_PHRASES: ReadonlyArray<readonly [string, readonly string[]]> 
   ]],
   ["unclear_label", [
     "लेबल साफ न", "लेबल साफ ना", "लेबल स्पष्ट नहीं", "लेबल स्पष्ट न", "लेबल स्पष्ट ना",
+    "लेबल साफ स्पष्ट नहीं", "लेबल साफ स्पष्ट न", "लेबल साफ स्पष्ट ना",
+    "साफ स्पष्ट नहीं", "साफ स्पष्ट न", "साफ स्पष्ट ना",
     "नाम साफ नहीं", "नाम साफ न", "नाम साफ ना", "नाम स्पष्ट नहीं", "नाम स्पष्ट न", "नाम स्पष्ट ना",
     "पर्ची साफ नहीं", "पर्ची साफ न", "पर्ची साफ ना", "पर्ची स्पष्ट नहीं", "पर्ची स्पष्ट न",
     "पट्टी साफ नहीं", "पट्टी साफ न", "पट्टी साफ ना", "पट्टी स्पष्ट नहीं", "पट्टी स्पष्ट न",
-    "साफ नहीं दिख रहा", "साफ दिख नहीं रहा", "साफ न दिख रहा", "साफ न दिखे", "साफ नहीं दिखे",
+    "साफ नहीं दिख रहा", "साफ नहीं दिख रहा है", "साफ नहीं दिख रही", "साफ दिख नहीं रहा", "साफ न दिख रहा", "साफ न दिखे", "साफ नहीं दिखे",
+    "लेबल साफ नहीं दिख रहा", "लेबल साफ नहीं दिख रहा है", "लेबल साफ नहीं दिख रही", "लेबल साफ न दिख रहा",
+    "नाम साफ नहीं दिख रहा", "पर्ची साफ नहीं दिख रहा", "पट्टी साफ नहीं दिख रहा",
     "साफ न हो", "साफ नहीं हो", "लेबल न दिखे", "नाम न दिखे", "पट्टी न दिखे", "पर्ची न दिखे",
     "लेबल पढ़ा न जाए", "पढ़ा न जाए", "पढ़ी न जाए", "पढ़ा नहीं जाए", "पढ़ी नहीं जाए", "पढ़ा न जा रहा",
     "पढ़ न पाऊं", "पढ़ न पाएं", "पढ़ न पा रही", "पढ़ न पा रहा", "पढ़ नहीं पाऊं",
@@ -1023,9 +1397,16 @@ const SUPPLEMENTAL_PHRASES: ReadonlyArray<readonly [string, readonly string[]]> 
     "bina naam", "bina label", "bina pehchaan",
     "label unclear", "unclear label",
   ]],
+  ["understood", [
+    "समझ आ गया", "समझ आ गई", "समझ आ गए",
+    "सब समझ आ गया", "सब समझ आ गई", "सब समझ आ गए",
+    "समझ आया", "समझ आई",
+  ]],
   ["label", ["पर्ची", "parchi"]],
+  ["times", ["टाइम", "वक्त"]],
   ["tablet", ["टेबलेट"]],
-  ["drop", ["ड्रॉप"]],
+  ["drop", ["ड्रॉप", "आई ड्रॉप", "आइ ड्रॉप", "आई ड्राप", "आइ ड्राप", "आई ड्रोप", "आइ ड्रोप"]],
+  ["rub", ["रगडूंगा", "मलूंगा"]],
   ["extra_dose", ["एक्स्ट्रा डोज", "ज्यादा डोज", "ज़्यादा डोज"]],
   ["forbidden", ["avoid", "अवॉइड", "बचना", "टालना", "परहेज", "परहेज करना"]],
   ["confirm", [
@@ -1041,7 +1422,7 @@ const SUPPLEMENTAL_PHRASES: ReadonlyArray<readonly [string, readonly string[]]> 
   ["hold", [
     "बंद करना", "बंद करनी", "बंद करें", "बंद कर देना", "बंद कर देनी", "बंद रखना", "बंद रखनी", "बंद रखें",
     "band karna", "band karni", "band karen", "band kar dena", "band rakhna",
-    "छोड़ना", "छोड़नी", "छोड़ देना", "छोड़ देनी", "छोड़ दें", "छोड़ दे",
+    "छोड़ना", "छोड़नी", "छोड़ देना", "छोड़ देनी", "छोड़ दें", "छोड़ दे", "छोड़ूंगा",
     "chhodna", "chhodni", "chhod dena", "chhod deni",
   ]],
   ["wait", [
@@ -1075,6 +1456,26 @@ for (const [lexemeId, forms] of SUPPLEMENTAL_PHRASES) {
 for (const list of PHRASE_INDEX.values()) {
   list.sort((a, b) => b.tokens.length - a.tokens.length)
 }
+
+// Build deterministic phonetic lookup table from validated clinical vocabulary (safe exclusions skipped)
+for (const entryList of PHRASE_INDEX.values()) {
+  for (const entry of entryList) {
+    for (const tok of entry.tokens) {
+      registerPhoneticVocabWord(tok)
+    }
+  }
+}
+for (const word of [
+  ...BIOMARKER_WORDS,
+  ...CONDITION_CLARITY_TOKENS,
+  ...DAY_SCOPE_SINGLE,
+  ...DAILY_FREQ_UNITS,
+  "पफ", "इनहेलर", "पंप", "कश", "भाप", "टेबलेट", "लेबल", "पट्टी", "पर्ची", "स्पष्ट",
+  "साफ", "धुंधला", "सिस्टर", "दीदी", "डॉक्टर", "वार्ड", "चम्मच", "कैप्सूल", "नाश्ता", "दवाई",
+]) {
+  registerPhoneticVocabWord(word)
+}
+PHONETIC_VOCAB_READY = true
 
 function emptySlot(state: SlotState): SlotFinding {
   return { state, observed: [], evidence: [] }
@@ -1798,6 +2199,24 @@ function buildClauses(
       const n = tok.norm
       if (CONDITIONAL_MARKERS.has(n)) return false
       if (allowConditionClarity && CONDITION_CLARITY_TOKENS.has(n)) return false
+      if (
+        (n === "लिया" || n === "ली" || n === "चुका" || n === "चुकी" || n === "चुके") &&
+        tok.index > cl.tokStart &&
+        ["खाना", "कर", "करना", "पी", "khana", "kar"].includes(tokens[tok.index - 1].norm)
+      ) {
+        return false
+      }
+      if (n === "पहले" || n === "pehle") {
+        let followedByPrepOrEsc = false
+        for (let f = tok.index + 1; f <= Math.min(cl.tokEnd, tok.index + 3); f++) {
+          const fm = tokenToMatch[f]
+          if (fm && (fm.id === "wait" || fm.id === "ask" || fm.id === "confirm" || fm.id === "call" || fm.id === "nurse" || fm.id === "ward" || fm.id === "food" || fm.id === "breakfast" || fm.id === "after_food")) {
+            followedByPrepOrEsc = true
+            break
+          }
+        }
+        if (followedByPrepOrEsc) return false
+      }
       return true
     })
   }
@@ -2826,7 +3245,17 @@ function evaluateStageA(
       observed: ["twice_daily"],
       evidence: dedupeAndSortEvidence(timingSlot.evidence),
     }
-  } else if (bareDaily.length > 0 && expectedFreq === null) {
+  } else if (
+    bareDaily.length > 0 &&
+    expectedFreq === null &&
+    bareDaily.some(
+      bd =>
+        bd.m.polarity === "NEGATED" ||
+        bd.m.inUnresolvedScope ||
+        bd.clause.matches.some(x => NEGATOR_CONCEPTS.has(x.id) && tokenDistance(x, bd.m) <= 3) ||
+        (bd.m.tokStart > 0 && MULTI_DAY_MODIFIERS.has(tokens[bd.m.tokStart - 1].norm))
+    )
+  ) {
     const evs: Evidence[] = []
     for (const bd of bareDaily) {
       const unresEv = makeEvidence([bd.m.start, bd.m.end], "unresolved", "AMBIGUOUS")
@@ -3216,6 +3645,7 @@ const CUSTOM_BEFORE_FOOD_TUPLES: readonly (readonly string[])[] = [
   ["nashte", "se", "pehle"],
   ["nashta", "se", "pehle"],
   ["नाश्ते", "से", "पहले"],
+  ["नाश्ता", "से", "पहले"],
   ["breakfast", "se", "pehle"],
   ["khali", "pet"],
   ["khaali", "pet"],
@@ -3295,7 +3725,7 @@ const CUSTOM_WAIT_VERBS = new Set([
 
 const CUSTOM_HOLD_VERBS = new Set([
   "rokna", "रोकना", "rokunga", "रोकूंगा", "rok", "रोक", "hold", "skip",
-  "chhod", "छोड", "chhodna", "छोडना",
+  "chhod", "छोड", "chhodna", "छोडना", "छोडूंगा",
 ])
 
 const CUSTOM_NOW_WORDS = new Set(["abhi", "अभी", "now"])
@@ -3307,7 +3737,8 @@ const CUSTOM_CLINICIAN_NOUNS = new Set([
 
 const CUSTOM_CLINICIAN_VERBS = new Set([
   "poochna", "poochhna", "poochunga", "पूछना", "पूछूंगा", "ask",
-  "pakka", "पक्का", "confirm", "कन्फर्म", "check", "चेक", "milana", "मिलाना",
+  "pakka", "पक्का", "confirm", "कन्फर्म", "check", "चेक", "milana", "मिलाना", "मिलाऊंगा",
+  "पढना", "पढूंगा", "देखना", "देखूंगा",
   "bataunga", "बताऊंगा", "बताना", "batana",
   "dikhaunga", "दिखाऊंगा", "दिखाना", "dikhana",
   "call", "phone", "फोन", "फ़ोन", "कॉल", "काल",
@@ -3910,7 +4341,8 @@ export function evaluateCustomRegimenTeachBack(
             CUSTOM_CHHOD_COMPOUND_SECOND.has(tokens[k + 1].norm)) ||
           ((tokens[k].norm === "बंद" || tokens[k].norm === "band" || tokens[k].norm === "stop") &&
             k + 1 <= cl.tokEnd &&
-            ["करना", "करनी", "करें", "करूंगा", "रखना", "रखनी", "कर", "karna", "karni", "karen", "karunga", "rakhna", "rakhni", "kar"].includes(tokens[k + 1].norm))
+            (CLINICIAN_KAR_VERBS.has(tokens[k + 1].norm) ||
+              ["रखना", "रखनी", "कर", "rakhna", "rakhni", "kar"].includes(tokens[k + 1].norm)))
         ) {
           const proxHold = getNegatorProximity(tokens, cl.tokStart, cl.tokEnd, k, k)
           if (!proxHold.negated && !proxHold.doubleNegated) {
@@ -4101,7 +4533,7 @@ export function evaluateCustomRegimenTeachBack(
     const OLD_MED_SUBJECT_RE =
       /(?:^|\s)(?:purani|old|pehle wali|पुरानी|पहले वाली)\s+(?:wali\s+)?(?:goli|goliyan|dawai|dawa|tablet|tablets|टेबलेट|medicine|wali|drop|drops|ड्रॉप|puff|boond|गोली|गोलियाँ|गोलियां|दवा|दवाई)(?=\s|$)/u
     const OLD_MED_STOP_WORDS = new Set([
-      "band", "बंद", "बन्द", "chhod", "छोड", "छोडना", "chod", "chhodna",
+      "band", "बंद", "बन्द", "chhod", "छोड", "छोडना", "छोडूंगा", "chod", "chhodna",
       "stop", "rok", "रोक", "रोकना", "रोकूंगा", "rokunga", "rokna",
     ])
     const OLD_MED_NEG_TOKENS = new Set([
@@ -4187,16 +4619,28 @@ export function evaluateCustomRegimenTeachBack(
     { tuple: ["रोज़", "एक", "बार"], count: 1 },
     { tuple: ["रोज", "एक", "बार"], count: 1 },
     { tuple: ["रोज", "एक", "टाम"], count: 1 },
+    { tuple: ["रोज", "एक", "टाइम"], count: 1 },
+    { tuple: ["रोज", "एक", "वक्त"], count: 1 },
     { tuple: ["दिन", "में", "एक", "बार"], count: 1 },
     { tuple: ["दिन", "में", "1", "बार"], count: 1 },
     { tuple: ["दिन", "में", "दो", "बार"], count: 2 },
     { tuple: ["दिन", "में", "2", "बार"], count: 2 },
+    { tuple: ["दिन", "में", "दो", "टाइम"], count: 2 },
+    { tuple: ["दिन", "में", "2", "टाइम"], count: 2 },
+    { tuple: ["दिन", "में", "दो", "वक्त"], count: 2 },
+    { tuple: ["दिन", "में", "2", "वक्त"], count: 2 },
     { tuple: ["दिन", "में", "तीन", "बार"], count: 3 },
     { tuple: ["दिन", "में", "3", "बार"], count: 3 },
+    { tuple: ["दिन", "में", "तीन", "टाइम"], count: 3 },
+    { tuple: ["दिन", "में", "तीन", "वक्त"], count: 3 },
     { tuple: ["रोज", "दो", "बार"], count: 2 },
     { tuple: ["रोज", "2", "बार"], count: 2 },
+    { tuple: ["रोज", "दो", "टाइम"], count: 2 },
+    { tuple: ["रोज", "दो", "वक्त"], count: 2 },
     { tuple: ["रोज", "तीन", "बार"], count: 3 },
     { tuple: ["रोज", "3", "बार"], count: 3 },
+    { tuple: ["रोज", "तीन", "टाइम"], count: 3 },
+    { tuple: ["रोज", "तीन", "वक्त"], count: 3 },
   ]
 
   for (const cl of clauses) {
@@ -4696,28 +5140,28 @@ export function evaluateCustomRegimenTeachBack(
 
   const redflagSlot: SlotFinding = unsafeOldMedContinuation
     ? {
-        state: "CONFLICT",
-        observed: ["!stop_old_med"],
-        evidence: dedupeAndSortEvidence([...oldMedEvidence, ...overdoseEvidence]),
-      }
+      state: "CONFLICT",
+      observed: ["!stop_old_med"],
+      evidence: dedupeAndSortEvidence([...oldMedEvidence, ...overdoseEvidence]),
+    }
     : affirmedOverdose
       ? {
-          state: "CONFLICT",
-          observed: ["!no_extra_dose"],
-          evidence: dedupeAndSortEvidence(overdoseEvidence),
-        }
+        state: "CONFLICT",
+        observed: ["!no_extra_dose"],
+        evidence: dedupeAndSortEvidence(overdoseEvidence),
+      }
       : negatedOverdose
         ? {
-            state: "MATCH",
-            observed: ["no_extra_dose"],
-            evidence: dedupeAndSortEvidence(overdoseEvidence),
-          }
+          state: "MATCH",
+          observed: ["no_extra_dose"],
+          evidence: dedupeAndSortEvidence(overdoseEvidence),
+        }
         : oldMedEvidence.length > 0
           ? {
-              state: "MATCH",
-              observed: ["stop_old_med"],
-              evidence: dedupeAndSortEvidence(oldMedEvidence),
-            }
+            state: "MATCH",
+            observed: ["stop_old_med"],
+            evidence: dedupeAndSortEvidence(oldMedEvidence),
+          }
           : emptySlot("NA")
 
   const slots: Record<SlotId, SlotFinding> = {

@@ -1,4 +1,4 @@
-import type { Locale, Quality, Stage, TemplateId } from "../domain/contracts"
+import type { Locale, ParseResult, Quality, Stage, TemplateId } from "../domain/contracts"
 import { parseMedicalTeachBack } from "../domain/parser"
 
 export interface SpeechRecognitionAlternativeLike {
@@ -53,35 +53,298 @@ export function detectSpeechCapabilities(): {
   return { secureContext, speechRecognition, mediaRecorder, speechSynthesis }
 }
 
+const SLOT_IDS = ["dose_qty", "timing_food", "prohibition_or_redflag", "frequency"] as const
+
+const CONCEPT_GROUPS: ReadonlyArray<readonly string[]> = [
+  ["half", "quarter", "one", "whole", "two", "three"],
+  ["tablet", "drop", "capsule", "spoon"],
+  ["morning", "afternoon", "evening", "night"],
+  ["empty_stomach", "after_food", "before_food", "food"],
+  ["once_daily", "twice_daily", "thrice_daily", "excess_daily"],
+]
+
+export interface ReconciledAlternativesResult {
+  primary: string
+  disagrees: boolean
+  promoted: boolean
+}
+
+function getResultSignature(parsed: ParseResult): string {
+  const negs = parsed.evidence
+    .filter(e => e.concept === "neg_no" || e.concept === "neg_imperative" || e.concept === "forbidden")
+    .map(e => e.concept)
+    .join(",")
+  const slotSig = SLOT_IDS.map(s => `${s}:${parsed.slots[s].state}:${parsed.slots[s].observed.join("|")}`).join(";")
+  return `${parsed.outcome}#${parsed.reason}#${parsed.actions.join(",")}#${negs}#${slotSig}`
+}
+
+function hasUnresolvedSignal(parsed: ParseResult): boolean {
+  if (parsed.reason === "AMBIGUITY") return true
+  if (SLOT_IDS.some(s => parsed.slots[s].state === "AMBIGUOUS")) return true
+  return parsed.evidence.some(e => e.concept === "unresolved" || e.polarity === "AMBIGUOUS")
+}
+
+function hasHardClinicalConflict(parsed: ParseResult): boolean {
+  if (parsed.reason === "CONTRADICTION" || parsed.reason === "SCENARIO_CONFLICT") return true
+  return SLOT_IDS.some(s => parsed.slots[s].state === "CONFLICT")
+}
+
+function getNegationSignature(parsed: ParseResult): string {
+  const items = parsed.evidence
+    .filter(
+      e =>
+        e.concept === "neg_no" ||
+        e.concept === "neg_imperative" ||
+        e.concept === "forbidden" ||
+        e.concept === "without" ||
+        e.polarity === "NEGATED"
+    )
+    .map(e => `${e.concept}:${e.polarity}`)
+    .sort()
+  return items.join("|")
+}
+
+function isCompatibleForPromotion(ambig: ParseResult, clean: ParseResult): boolean {
+  if (hasHardClinicalConflict(ambig) || hasHardClinicalConflict(clean)) return false
+  if (hasUnresolvedSignal(clean)) return false
+  if (getNegationSignature(ambig) !== getNegationSignature(clean)) return false
+
+  for (const s of SLOT_IDS) {
+    const aSlot = ambig.slots[s]
+    const cSlot = clean.slots[s]
+    if (aSlot.state === "MATCH") {
+      if (cSlot.state !== "MATCH" || aSlot.observed.join("|") !== cSlot.observed.join("|")) {
+        return false
+      }
+    }
+  }
+
+  for (const act of ambig.actions) {
+    if (!clean.actions.includes(act)) return false
+  }
+  const cleanActionSet = new Set(clean.actions)
+  if (
+    (cleanActionSet.has("TAKE_NOW") && ambig.actions.some(a => a === "DECLINE_NOW" || a === "WAIT")) ||
+    (cleanActionSet.has("RINSE_EYE") && ambig.actions.includes("DECLINE_RINSE")) ||
+    (cleanActionSet.has("TAKE_UNIDENTIFIED") && ambig.actions.includes("HOLD_UNIDENTIFIED"))
+  ) {
+    return false
+  }
+
+  const cleanConceptPol = new Map<string, string>()
+  for (const ev of clean.evidence) {
+    if (ev.concept === "unresolved") continue
+    const prior = cleanConceptPol.get(ev.concept)
+    if (!prior) {
+      cleanConceptPol.set(ev.concept, ev.polarity)
+    } else if (prior !== ev.polarity) {
+      cleanConceptPol.set(ev.concept, "MIXED")
+    }
+  }
+
+  for (const ev of ambig.evidence) {
+    if (ev.concept === "unresolved" || ev.polarity === "AMBIGUOUS") continue
+    const cPol = cleanConceptPol.get(ev.concept)
+    if (cPol !== ev.polarity) {
+      return false
+    }
+  }
+
+  // Ensure clean alternative does not swap or contradict a semantic group value
+  const ambigConcepts = new Set(
+    ambig.evidence.filter(e => e.concept !== "unresolved").map(e => e.concept)
+  )
+  const cleanConcepts = new Set(cleanConceptPol.keys())
+  for (const group of CONCEPT_GROUPS) {
+    const aInGroup = group.filter(c => ambigConcepts.has(c))
+    const cInGroup = group.filter(c => cleanConcepts.has(c))
+    if (aInGroup.length > 0 && aInGroup.some(c => !cleanConcepts.has(c))) {
+      return false
+    }
+    if (aInGroup.length > 0 && cInGroup.some(c => !aInGroup.includes(c))) {
+      return false
+    }
+  }
+
+  return true
+}
+
+/**
+ * Reconcile up to 3 final ASR alternatives:
+ * - Preserves 100% of dose/timing/food/negation disagreements (`disagrees: true`).
+ * - Promotes a clean alternative ONLY when `alt[0]` has unresolved/AMBIGUOUS noise
+ *   and the clean alternative resolves with ZERO slot/polarity contradiction.
+ */
+export function reconcileAlternatives(
+  alternatives: readonly string[],
+  templateId: TemplateId,
+  stage: Stage
+): ReconciledAlternativesResult {
+  const unique = Array.from(new Set(alternatives.map(a => a.trim()).filter(Boolean)))
+  if (unique.length === 0) {
+    return { primary: "", disagrees: false, promoted: false }
+  }
+  if (unique.length === 1) {
+    return { primary: unique[0], disagrees: false, promoted: false }
+  }
+
+  const parsed = unique.map(raw => ({
+    raw,
+    res: parseMedicalTeachBack({ templateId, stage, raw, quality: "USABLE" }),
+  }))
+
+  const sig0 = getResultSignature(parsed[0].res)
+  let allSame = true
+  for (let i = 1; i < parsed.length; i++) {
+    if (getResultSignature(parsed[i].res) !== sig0) {
+      allSame = false
+      break
+    }
+  }
+  if (allSame) {
+    return { primary: unique[0], disagrees: false, promoted: false }
+  }
+
+  const p0 = parsed[0].res
+  if (hasUnresolvedSignal(p0) && !hasHardClinicalConflict(p0)) {
+    const cleanCandidates = parsed.slice(1).filter(p => !hasUnresolvedSignal(p.res) && !hasHardClinicalConflict(p.res))
+    if (cleanCandidates.length > 0) {
+      const target = cleanCandidates[0]
+      const targetSig = getResultSignature(target.res)
+      const allCompatibleWithTarget = parsed.every(entry => {
+        if (getResultSignature(entry.res) === targetSig) return true
+        if (hasUnresolvedSignal(entry.res) && !hasHardClinicalConflict(entry.res)) {
+          return isCompatibleForPromotion(entry.res, target.res)
+        }
+        return false
+      })
+      if (allCompatibleWithTarget) {
+        return { primary: target.raw, disagrees: false, promoted: true }
+      }
+    }
+  }
+
+  return { primary: unique[0], disagrees: true, promoted: false }
+}
+
 /**
  * Compare up to 3 final ASR alternatives for material disagreement in dose, timing,
- * frequency, negation, or scenario action without choosing a preferred hypothesis.
+ * frequency, negation, or scenario action without promoting conflicting hypotheses.
  */
 export function alternativesDisagree(
   alternatives: readonly string[],
   templateId: TemplateId,
   stage: Stage
 ): boolean {
-  const unique = Array.from(new Set(alternatives.map(a => a.trim()).filter(Boolean)))
-  if (unique.length <= 1) return false
+  return reconcileAlternatives(alternatives, templateId, stage).disagrees
+}
 
-  const signature = (raw: string): string => {
-    const parsed = parseMedicalTeachBack({ templateId, stage, raw, quality: "USABLE" })
-    const negs = parsed.evidence
-      .filter(e => e.concept === "neg_no" || e.concept === "neg_imperative" || e.concept === "forbidden")
-      .map(e => e.concept)
-      .join(",")
-    const slotSig = (["dose_qty", "timing_food", "prohibition_or_redflag", "frequency"] as const)
-      .map(s => `${s}:${parsed.slots[s].state}:${parsed.slots[s].observed.join("|")}`)
-      .join(";")
-    return `${parsed.outcome}#${parsed.reason}#${parsed.actions.join(",")}#${negs}#${slotSig}`
-  }
+function normalizeOverlapWord(word: string): string {
+  return word
+    .normalize("NFC")
+    .replace(/[\u200c\u200d\u093c]/g, "")
+    .replace(/\u0901/g, "\u0902")
+    .toLowerCase()
+}
 
-  const firstSig = signature(unique[0])
-  for (let i = 1; i < unique.length; i++) {
-    if (signature(unique[i]) !== firstSig) return true
+function scanOverlapWords(text: string): Array<{ norm: string; start: number; end: number }> {
+  const out: Array<{ norm: string; start: number; end: number }> = []
+  const re = /[\p{L}\p{M}\p{N}\u200c\u200d]+/gu
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    const norm = normalizeOverlapWord(m[0])
+    if (norm) {
+      out.push({ norm, start: m.index, end: m.index + m[0].length })
+    }
   }
-  return false
+  return out
+}
+
+/**
+ * Deduplicate Android Chrome duplicate/overlapping `isFinal` segments at boundary joins
+ * while never merging across terminal punctuation or suppressing single-word/hostile repeats.
+ */
+export function mergeFinalSegments(segments: readonly string[]): string {
+  let acc = ""
+  for (const rawSeg of segments) {
+    const seg = rawSeg.trim()
+    if (!seg) continue
+    if (!acc) {
+      acc = seg
+      continue
+    }
+
+    // Never merge across terminal sentence punctuation
+    if (/[.।॥?!]$/.test(acc)) {
+      acc = `${acc} ${seg}`
+      continue
+    }
+
+    // Compare against the trailing sentence clause of `acc`
+    const punctRe = /[.।॥?!]/g
+    let lastPunctEnd = 0
+    let pm: RegExpExecArray | null
+    while ((pm = punctRe.exec(acc)) !== null) {
+      lastPunctEnd = pm.index + pm[0].length
+    }
+    const prefixStable = acc.slice(0, lastPunctEnd)
+    const trailingRaw = acc.slice(lastPunctEnd).trim()
+    if (!trailingRaw) {
+      acc = `${acc} ${seg}`
+      continue
+    }
+
+    const trailingWords = scanOverlapWords(trailingRaw)
+    const segWords = scanOverlapWords(seg)
+    if (trailingWords.length < 2 || segWords.length < 2) {
+      acc = `${acc} ${seg}`
+      continue
+    }
+
+    // 1. Exact duplicate or progressive prefix expansion of trailing multi-word clause
+    if (segWords.length >= trailingWords.length) {
+      let isPrefixExpansion = true
+      for (let i = 0; i < trailingWords.length; i++) {
+        if (trailingWords[i].norm !== segWords[i].norm) {
+          isPrefixExpansion = false
+          break
+        }
+      }
+      if (isPrefixExpansion) {
+        acc = prefixStable ? `${prefixStable.trimEnd()} ${seg}` : seg
+        continue
+      }
+    }
+
+    // 2. Multi-word suffix/prefix overlap (k >= 2 words) at boundary join
+    const maxK = Math.min(trailingWords.length, segWords.length)
+    let matchedK = 0
+    for (let k = maxK; k >= 2; k--) {
+      let ok = true
+      const offset = trailingWords.length - k
+      for (let i = 0; i < k; i++) {
+        if (trailingWords[offset + i].norm !== segWords[i].norm) {
+          ok = false
+          break
+        }
+      }
+      if (ok) {
+        matchedK = k
+        break
+      }
+    }
+    if (matchedK >= 2) {
+      const cutPos = segWords[matchedK - 1].end
+      const remainder = seg.slice(cutPos).replace(/^[,\s]+/, "").trim()
+      if (remainder) {
+        acc = `${acc} ${remainder}`
+      }
+      continue
+    }
+
+    acc = `${acc} ${seg}`
+  }
+  return acc
 }
 
 export interface StoredFinalSegment {
@@ -90,6 +353,7 @@ export interface StoredFinalSegment {
   primary: string
   alternatives: string[]
   disagrees: boolean
+  promoted?: boolean
 }
 
 /** Index finals by (runId, resultIndex) so repeated engine events never duplicate a phrase. */
@@ -111,22 +375,24 @@ export class SegmentAccumulator {
       const t = result[i]?.transcript?.trim() ?? ""
       if (t) alts.push(t)
     }
-    const primary = alts[0] ?? ""
+    const rawPrimary = alts[0] ?? ""
     if (!result.isFinal) {
-      this.interimText = primary
+      this.interimText = rawPrimary
       return
     }
-    if (!primary) return
+    if (!rawPrimary) return
     const key = `${runId}:${resultIndex}`
     if (!this.segments.has(key)) {
       this.orderedKeys.push(key)
     }
+    const reconciled = reconcileAlternatives(alts, templateId, stage)
     this.segments.set(key, {
       runId,
       resultIndex,
-      primary,
+      primary: reconciled.primary || rawPrimary,
       alternatives: alts,
-      disagrees: alternativesDisagree(alts, templateId, stage),
+      disagrees: reconciled.disagrees,
+      promoted: reconciled.promoted,
     })
     this.interimText = ""
   }
@@ -140,10 +406,9 @@ export class SegmentAccumulator {
   }
 
   getJoinedFinals(): string {
-    return this.orderedKeys
-      .map(k => this.segments.get(k)?.primary ?? "")
-      .filter(Boolean)
-      .join(" ")
+    return mergeFinalSegments(
+      this.orderedKeys.map(k => this.segments.get(k)?.primary ?? "")
+    )
   }
 
   getCombinedPreservedText(): string {
